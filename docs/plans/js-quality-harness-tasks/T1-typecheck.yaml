@@ -2,8 +2,8 @@
 task: "T1"
 title: "类型检查库：配置预检、只读基线与失败分类"
 task_type: "feat"
-phase: "implementation"
-status: "coding"
+phase: "done"
+status: "done"
 repository:
   full_name: "TaurusWood/agentic-dev-system"
   branch: "codex/js-quality-harness-plan"
@@ -115,7 +115,7 @@ test_review:
     - "Source absent: target suite load failure is NOT_APPLICABLE, not semantic RED. Actual TS5.5.4 old-policy failure and TS18046 fixture output were verified independently of the future implementation."
     - "Semantic suite must pass without skip after Coding; green technical checks do not establish consumer/CI acceptance."
 
-implementation_revision: "5d23ac2837b32b8906e8514ee33b80f8f78aa908"
+implementation_revision: "59fea7fc8807fdf2f354031c5e4b78d540c7d335"
 module_reviews:
   - revision: "7ea8724e44bf342c0589a25f36e3f4f0f981d428"
     verdict: "CHANGES_REQUIRED"
@@ -138,3 +138,13 @@ module_reviews:
       - "inspect-project.mjs:35-40 & check-types.mjs:13-23,58-60: parseScopeArgv allows ['-b','--force','--force'], unselected scopes omit config-path validation, and invalid policy/scopes map to BASELINE_ERROR instead of INVALID_POLICY/INVALID_ARGUMENT."
       - "check-types.mjs:55: compareDiagnostics compares line numbers lexicographically and omits column numbers."
     next_stage: "Coding correction then independent Module CR"
+  - revision: "59fea7fc8807fdf2f354031c5e4b78d540c7d335"
+    verdict: "PASS_WITH_NOTES"
+    reviewer: "independent T1 Module Reviewer Round 3 (28d3433b)"
+    freeze_integrity: "PASS"
+    validation: "T1 8/8, full package 8/8, protocol drift PASS; OS tmpdir probes verified all R2 fixes."
+    findings: []
+    notes:
+      - "Non-blocking: inspectProject does not inspect program.getOptionsDiagnostics() (option-combination diagnostics fail closed as OUTPUT_ERROR instead of CONFIG_ERROR)."
+      - "Non-blocking: early CONFIG_ERROR return keeps scope iteration order instead of compareDiagnostics sort."
+    next_stage: "Unlock T2"
