@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "typecheck": null,
+  "expressions": [],
+  "parameters": {
+    "files": ["src/**/*.{js,jsx,mjs,cjs,ts,tsx}"],
+    "ignores": [],
+    "limit": 4
+  }
+}
