@@ -1,0 +1,13 @@
+{
+  "name": "@tauruswood/js-quality-harness",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.6.5",
+  "exports": {
+    "./typecheck": "./src/typecheck/check-types.mjs"
+  },
+  "devDependencies": {
+    "typescript": "5.5.4"
+  }
+}
