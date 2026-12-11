@@ -11,12 +11,12 @@ base_revision: "ef26d82f32a0acdba3fd5cd0afd7da1295c3587e"
 product_contract:
   repository: "TaurusWood/agentic-dev-system"
   path: "docs/plans/js-quality-harness-plan-v1.md"
-  revision: null
+  revision: "7baff293939348fec26cf4074b56f612700f38ba"
 technical_contract:
   repository: "TaurusWood/agentic-dev-system"
   path: "docs/plans/js-quality-harness-phase0.md"
   section: "8. T5"
-  revision: null
+  revision: "7baff293939348fec26cf4074b56f612700f38ba"
 test_mode: "inline"
 test_rationale: "复用 T1–T4 独立验证的执行器，只新增参数映射、规则范围迁移和实际入口回归。"
 test_contract: null
@@ -88,7 +88,7 @@ freeze_integrity:
   result: "NOT_RUN"
   checked_at_revision: null
   notes:
-    - "调查基线不含新实现/冻结文档；审核与提交后刷新合同及依赖版本。"
+    - "PRODUCT / DESIGN FREEZE 已由用户确认交叉审计与执行授权后建立；下游阶段须独立检查冻结路径、基线和依赖。"
 stop_conditions:
   - "合同 revision 为空、所需冻结未建立、依赖未完成或执行基线过期"
   - "冻结完整性失败或需要超出可写范围"
