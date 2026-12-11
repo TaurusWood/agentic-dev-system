@@ -2,8 +2,8 @@
 task: "T2"
 title: "唯一快照会话、隔离依赖与公开执行入口"
 task_type: "feat"
-phase: "implementation"
-status: "coding"
+phase: "done"
+status: "done"
 repository:
   full_name: "TaurusWood/agentic-dev-system"
   branch: "codex/js-quality-harness-plan"
@@ -116,7 +116,7 @@ test_review:
   notes:
     - "Reviewed T2-01..T2-07 coverage, JSON v1 assertions, isolated TMPDIR observers, and offline pnpm fixture."
     - "Adjusted T2-06 unimplemented-check assertion to require UNSUPPORTED_CHECK when src/expressions/check-expressions.mjs or src/parameters/check-parameters.mjs is absent and pass on the clean fixture once T3/T4 modules exist, keeping T2 frozen tests compatible with T3/T4 regression."
-implementation_revision: "4a9c63f770b276394e0ad3cfc06f7d260eb3ebf7"
+implementation_revision: "e0d8222fcc524d37b1e7309f7beea149c093a91d"
 module_reviews:
   - revision: "4a9c63f770b276394e0ad3cfc06f7d260eb3ebf7"
     verdict: "CHANGES_REQUIRED"
@@ -127,3 +127,10 @@ module_reviews:
       - "src/snapshot/capture.mjs:401-452: parsePatchWithRaw desynchronizes rawEntries and sections on Git typechange (T), corrupting hunks of subsequent changed files."
       - "src/snapshot/capture.mjs:308-314: captureWorktreeTree throws uncaught ENOTDIR when a tracked directory is replaced by a regular file in worktree."
     next_stage: "Coding correction then independent Module CR"
+  - revision: "e0d8222fcc524d37b1e7309f7beea149c093a91d"
+    verdict: "PASS"
+    reviewer: "independent T2 Module Reviewer Round 2 (bb90d20b)"
+    freeze_integrity: "PASS"
+    validation: "T2 7/7, full package 15/15, protocol drift PASS; tmpdir probes verified typechange section alignment and ENOTDIR/symlink dir replacement."
+    findings: []
+    next_stage: "Unlock T3"
