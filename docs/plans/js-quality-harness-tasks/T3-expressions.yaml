@@ -2,12 +2,12 @@
 task: "T3"
 title: "三条表达式规则及明确的增量范围"
 task_type: "feat"
-phase: "test"
-status: "planned"
+phase: "implementation"
+status: "coding"
 repository:
   full_name: "TaurusWood/agentic-dev-system"
   branch: "codex/js-quality-harness-plan"
-base_revision: "b59913bded9240e4dc9e0b20abae929e17762145"
+base_revision: "0bbc6b4f99e6af21a6803ac3a1466e648cca5342"
 product_contract:
   repository: "TaurusWood/agentic-dev-system"
   path: "docs/plans/js-quality-harness-plan-v1.md"
@@ -19,7 +19,19 @@ technical_contract:
   revision: "7baff293939348fec26cf4074b56f612700f38ba"
 test_mode: "independent"
 test_rationale: "跨行、纯删除与旧命中排除存在漏检风险；独立验证规则语义和真实快照范围。"
-test_contract: null
+test_contract:
+  revision: "0bbc6b4f99e6af21a6803ac3a1466e648cca5342"
+  paths:
+    - "packages/js-quality-harness/tests/expressions.test.mjs"
+    - "packages/js-quality-harness/tests/fixtures/expressions/**"
+  coverage:
+    - "T3-01: multi-line ConditionalExpression (no-nested-ternary, harness/no-mixed-conditional) and LogicalExpression (harness/no-mixed-conditional) edited only on line 3 report full outer node 1-based end-exclusive ranges starting on line 1 and ending on line 3 with exit 1"
+    - "T3-02: untouched pre-existing violation caught in full-file (filesExamined counts all matched after files) and ignored in changed-expression (filesExamined counts only changed matched files), deleted violation produces no after diagnostic, ignored paths excluded, valid zero-file glob passes with filesExamined 0, and renamed files are checked in changed-expression"
+    - "T3-03: pure-deletion (+b,0 gap) Git hunks with zero added lines inside and at the boundary of expressions forming violations are caught in changed-expression mode (exit 1)"
+    - "T3-04: deleting header/blank lines and adjacent boundary comments that shift line numbers while keeping AST and unchanged-diff token mapping identical to before is excluded in changed-expression (but still caught in full-file), whereas real cut/paste moved violations are flagged"
+    - "T3-05: newly added duplicate AST expression before or after an unchanged identical violation is still flagged (no hash borrowing), plus positive/negative coverage of all 3 rules including TSAsExpression/TSNonNullExpression/TSSatisfiesExpression/TSTypeAssertion unwrapping, TSX, boolean tests, and simple/empty/complex object literals"
+    - "T3-06: partial staging (index vs worktree vs explicit commit target), INVALID_POLICY/exit 2 (empty expressions when selected, unknown rule, invalid mode, empty files, conflicting modes on same matched file) plus non-conflicting disjoint/multi-rule/deduplicated policies, SYNTAX_ERROR/exit 2 on untouched line of changed file without incremental filtering, and resistance to inline eslint-disable comments"
+    - "T2-06: combined typecheck + expressions with scopes ['app', 'test'] and prepareDependencies 'offline-install' sharing one disposable root, single dependency install and cleanup, matching targetIdentity/policyHash with single-check runs, check ordering, filesExamined (null vs number), and pass+pass/pass+violation/violation+pass/violation+violation outcomes"
 applicable_standards:
   - "docs/standards/engineering-principles.md"
   - "docs/standards/failure-semantics.md"
@@ -68,10 +80,10 @@ focused_acceptance:
   - "覆盖实施规格 T3-01 至 T3-06"
   - "记录命令、版本、结果与未覆盖项；命令不等于已执行"
 freeze_integrity:
-  result: "NOT_RUN"
-  checked_at_revision: null
+  result: "PASS"
+  checked_at_revision: "0bbc6b4f99e6af21a6803ac3a1466e648cca5342"
   notes:
-    - "PRODUCT / DESIGN FREEZE 已由用户确认交叉审计与执行授权后建立；下游阶段须独立检查冻结路径、基线和依赖。"
+    - "PRODUCT / DESIGN FREEZE (7baff293), T1-T2 TEST FREEZES (35789885, ca8eb6a0), T2 done (c208014a), and T3 TEST FREEZE (0bbc6b4f) verified."
 stop_conditions:
   - "合同 revision 为空、所需冻结未建立、依赖未完成或执行基线过期"
   - "冻结完整性失败或需要超出可写范围"
@@ -89,3 +101,18 @@ notes:
   - "external_read_scope 是仓库、版本和路径的显式只读来源；本地位置由执行环境绑定，不能把外仓路径当成本仓路径。"
   - "新包在调查 SHA 不存在时，不以 import 缺失作为语义失败证据；Test 记录 NOT_APPLICABLE 理由或可运行的最小旧策略对照。"
   - "有权更新 manifest/lock 与 read-policy/run-checks 分派；白名单与规则语义由 expressions 模块持有。"
+test_evidence:
+  baseline_revision: "c208014afa04a07a445c06135d430c9e9072a76d"
+  baseline_result: "RED"
+  expected_failure:
+    - "All 7 tests in packages/js-quality-harness/tests/expressions.test.mjs fail semantically at c208014a with UNSUPPORTED_CHECK / tool-error / exit 2 because expressions is not yet implemented."
+  notes:
+    - "node --test packages/js-quality-harness/tests/expressions.test.mjs -> 7 run, 0 pass, 7 fail, 0 skipped (all UNSUPPORTED_CHECK)."
+    - "REIO locked rule sources at ef26d82f32a0acdba3fd5cd0afd7da1295c3587e verified cleanly matching phase0.md Section 6."
+test_review:
+  verdict: "PASS_WITH_NOTES"
+  reviewer: "coordinator, independent of T3 Test Author context"
+  reviewed_at_revision: "0bbc6b4f99e6af21a6803ac3a1466e648cca5342"
+  notes:
+    - "Reviewed T3-01..T3-06 and T2-06 combined coverage, exact range math, and REIO rule fidelity."
+    - "Fixed src/positives.tsx in T3-05 so the TSX conditional object test uses an ObjectExpression branch (`const box = a ? { k: 1, m: 2 } : null`) rather than a MemberExpression (`{ k: 1, m: 2 }.k`) before establishing TEST FREEZE."
