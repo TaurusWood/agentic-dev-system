@@ -19,7 +19,20 @@ technical_contract:
   revision: "7baff293939348fec26cf4074b56f612700f38ba"
 test_mode: "independent"
 test_rationale: "配置与进程失败误放行影响门禁可信性，独立验证配置错误、真实进程和只读基线。"
-test_contract: null
+test_contract:
+  revision: null
+  paths:
+    - "packages/js-quality-harness/tests/typecheck.test.mjs"
+    - "packages/js-quality-harness/tests/fixtures/typecheck/**"
+  coverage:
+    - "T1-01: clean, baseline-only, and new TypeScript diagnostics with the CheckResult JSON envelope"
+    - "T1-02: configuration diagnostics precede baseline matching"
+    - "T1-03: real TypeScript subprocess configuration failure versus the narrow old string-only policy"
+    - "T1-04: baseline grammar, deduplication, and invalid baseline rejection"
+    - "T1-05: multi-scope result/execution preservation and aggregate failure"
+    - "T1-06: --update-baseline rejection with byte-preserving baseline"
+    - "T1-07: composite build only inside a disposable root"
+    - "T1-08: package-directory independence, space-containing project paths, and fixture compiler use"
 applicable_standards:
   - "docs/standards/engineering-principles.md"
   - "docs/standards/failure-semantics.md"
@@ -62,8 +75,8 @@ focused_acceptance:
   - "覆盖实施规格 T1-01 至 T1-08"
   - "记录命令、版本、结果与未覆盖项；命令不等于已执行"
 freeze_integrity:
-  result: "NOT_RUN"
-  checked_at_revision: null
+  result: "PASS"
+  checked_at_revision: "56d0b51e9dd8588816a1cb022270f855fae7191d"
   notes:
     - "PRODUCT / DESIGN FREEZE 已由用户确认交叉审计与执行授权后建立；下游阶段须独立检查冻结路径、基线和依赖。"
 stop_conditions:
@@ -83,3 +96,21 @@ notes:
   - "external_read_scope 是仓库、版本和路径的显式只读来源；本地位置由执行环境绑定，不能把外仓路径当成本仓路径。"
   - "新包在调查 SHA 不存在时，不以 import 缺失作为语义失败证据；Test 记录 NOT_APPLICABLE 理由或可运行的最小旧策略对照。"
   - '包必须声明 private:true、type:module、packageManager:"pnpm@10.6.5"；T1 无工作区 CLI，只在 disposable fixture 编译。'
+test_evidence:
+  baseline_revision: "56d0b51e9dd8588816a1cb022270f855fae7191d"
+  baseline_result: "NOT_APPLICABLE"
+  expected_failure:
+    - "N/A: declared baseline has no packages/js-quality-harness implementation to import; import absence is not semantic RED evidence."
+  notes:
+    - "At the declared baseline, strict import of check-types.mjs exits non-zero because the package does not exist. This is NOT_APPLICABLE rather than semantic RED evidence; it is intentionally not represented as a green readiness test."
+    - "After Coding supplies package-local TypeScript 5.5.4, semantic cases copy it with dereference:true into each disposable consumer (never link a consumer node_modules). A separate temporary copy check verified the copied TS realpath is under the disposable root and its source launcher SHA-256 remains unchanged. T1-03 preserves the real TypeScript configuration API and replaces only the disposable tsc launcher for process failure classification; T2 owns offline-install coverage."
+    - "Executed old-policy evidence: in a temporary root, /Users/wuyukun/dev/reio/node_modules/typescript/bin/tsc (5.5.4) ran -p tsconfig.json --pretty false --locale en against a missing extends target; status was 2 with unpositioned TS5083 and TS18003, while the locked old string-only diagnostic regex yielded 0."
+
+test_review:
+  verdict: "PASS_WITH_NOTES"
+  reviewer: "coordinator, independent of Test author context"
+  reviewed_at_revision: "56d0b51e9dd8588816a1cb022270f855fae7191d"
+  notes:
+    - "Reviewed T1-01..08 behavior and JSON assertions, corrected contradictory clean fixture, removed missing-import green path, fixed config API and dereferenced compiler-copy isolation before freeze."
+    - "Source absent: target suite load failure is NOT_APPLICABLE, not semantic RED. Actual TS5.5.4 old-policy failure and TS18046 fixture output were verified independently of the future implementation."
+    - "Semantic suite must pass without skip after Coding; green technical checks do not establish consumer/CI acceptance."
