@@ -278,6 +278,33 @@ async function captureIndexTree(repoRoot) {
   return buildSortedTree(entries);
 }
 
+async function hasRealParentDirectoryChain(repoRoot, relPath, dirStatusCache) {
+  const parts = relPath.split("/");
+  for (let i = 0; i < parts.length - 1; i += 1) {
+    const dirRelPath = parts.slice(0, i + 1).join("/");
+    const cached = dirStatusCache.get(dirRelPath);
+    if (cached !== undefined) {
+      if (!cached) return false;
+      continue;
+    }
+    const dirAbsPath = path.join(repoRoot, ...parts.slice(0, i + 1));
+    let dirStats;
+    try {
+      dirStats = await lstat(dirAbsPath);
+    } catch (error) {
+      if (error.code === "ENOENT" || error.code === "ENOTDIR") {
+        dirStatusCache.set(dirRelPath, false);
+        return false;
+      }
+      throw error;
+    }
+    const isRealDir = dirStats.isDirectory();
+    dirStatusCache.set(dirRelPath, isRealDir);
+    if (!isRealDir) return false;
+  }
+  return true;
+}
+
 async function captureWorktreeTree(repoRoot) {
   const { stdout: stageOut } = await runGitBuffer(repoRoot, ["ls-files", "--stage", "-z"]);
   const trackedSet = new Set();
@@ -303,13 +330,17 @@ async function captureWorktreeTree(repoRoot) {
   }
 
   const entries = [];
+  const dirStatusCache = new Map();
   for (const relPath of trackedSet) {
+    if (!(await hasRealParentDirectoryChain(repoRoot, relPath, dirStatusCache))) {
+      continue;
+    }
     const absPath = path.join(repoRoot, ...relPath.split("/"));
     let stats;
     try {
       stats = await lstat(absPath);
     } catch (error) {
-      if (error.code === "ENOENT") continue;
+      if (error.code === "ENOENT" || error.code === "ENOTDIR") continue;
       throw error;
     }
     if (stats.isDirectory()) {
@@ -318,7 +349,7 @@ async function captureWorktreeTree(repoRoot) {
         throw new HarnessError("INVALID_ARGUMENT", `nested repository is not supported: ${relPath}`);
       } catch (error) {
         if (error instanceof HarnessError) throw error;
-        if (error.code === "ENOENT") continue;
+        if (error.code === "ENOENT" || error.code === "ENOTDIR") continue;
         throw error;
       }
     }
@@ -379,6 +410,60 @@ async function writeTreeEntries(baseDir, entries) {
   }
 }
 
+function formatGitDiffPath(value) {
+  let needsQuote = false;
+  let escaped = "";
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code === 0x22 || code === 0x5c) {
+      needsQuote = true;
+      escaped += `\\${value[i]}`;
+    } else if (code === 0x07) {
+      needsQuote = true;
+      escaped += "\\a";
+    } else if (code === 0x08) {
+      needsQuote = true;
+      escaped += "\\b";
+    } else if (code === 0x09) {
+      needsQuote = true;
+      escaped += "\\t";
+    } else if (code === 0x0a) {
+      needsQuote = true;
+      escaped += "\\n";
+    } else if (code === 0x0b) {
+      needsQuote = true;
+      escaped += "\\v";
+    } else if (code === 0x0c) {
+      needsQuote = true;
+      escaped += "\\f";
+    } else if (code === 0x0d) {
+      needsQuote = true;
+      escaped += "\\r";
+    } else if (code < 0x20 || code === 0x7f) {
+      needsQuote = true;
+      escaped += `\\${code.toString(8).padStart(3, "0")}`;
+    } else {
+      escaped += value[i];
+    }
+  }
+  return needsQuote ? `"${escaped}"` : escaped;
+}
+
+function extractHunks(lines) {
+  const hunks = [];
+  for (const line of lines) {
+    const match = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line);
+    if (!match) continue;
+    hunks.push({
+      oldStart: Number(match[1]),
+      oldCount: match[2] === undefined ? 1 : Number(match[2]),
+      newStart: Number(match[3]),
+      newCount: match[4] === undefined ? 1 : Number(match[4]),
+    });
+  }
+  return hunks;
+}
+
 function parsePatchWithRaw(buffer) {
   const rawEntries = [];
   let offset = 0;
@@ -399,10 +484,18 @@ function parsePatchWithRaw(buffer) {
     const metaLine = readCString();
     if (!metaLine) break;
     const status = metaLine.split(" ")[4];
+    if (!status) {
+      throw new HarnessError("PROCESS_ERROR", `malformed git diff raw line: ${metaLine}`);
+    }
     const path1 = readCString();
-    if (path1 === null) break;
+    if (path1 === null) {
+      throw new HarnessError("PROCESS_ERROR", `truncated git diff raw path for status ${status}`);
+    }
     if (status.startsWith("R") || status.startsWith("C")) {
       const path2 = readCString();
+      if (path2 === null) {
+        throw new HarnessError("PROCESS_ERROR", `truncated git diff raw destination path for status ${status}`);
+      }
       rawEntries.push({ status, path1, path2 });
     } else {
       rawEntries.push({ status, path1, path2: null });
@@ -424,32 +517,57 @@ function parsePatchWithRaw(buffer) {
     if (current.length > 0) sections.push(current);
   }
 
-  return rawEntries.map((raw, index) => {
-    const lines = sections[index] || [];
-    const hunks = [];
-    for (const line of lines) {
-      const match = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line);
-      if (!match) continue;
-      hunks.push({
-        oldStart: Number(match[1]),
-        oldCount: match[2] === undefined ? 1 : Number(match[2]),
-        newStart: Number(match[3]),
-        newCount: match[4] === undefined ? 1 : Number(match[4]),
-      });
+  const stripPrefix = (p, prefix) => (p.startsWith(prefix) ? p.slice(prefix.length) : p);
+  let sectionIndex = 0;
+  const consumeSection = (expectedLeft, expectedRight) => {
+    const section = sections[sectionIndex];
+    const expectedHeader = `diff --git ${formatGitDiffPath(`a/${expectedLeft}`)} ${formatGitDiffPath(`b/${expectedRight}`)}`;
+    if (!section || section[0] !== expectedHeader) {
+      throw new HarnessError(
+        "PROCESS_ERROR",
+        `unexpected git diff section header: expected ${expectedHeader}, got ${section?.[0] ?? "<eof>"}`
+      );
     }
+    sectionIndex += 1;
+    return extractHunks(section);
+  };
 
-    const stripPrefix = (p, prefix) => (p.startsWith(prefix) ? p.slice(prefix.length) : p);
+  const changes = rawEntries.map((raw) => {
     if (raw.status === "A") {
+      const hunks = consumeSection(raw.path1, raw.path1);
       return { oldPath: null, newPath: stripPrefix(raw.path1, "b/"), kind: "add", hunks };
     }
     if (raw.status === "D") {
+      const hunks = consumeSection(raw.path1, raw.path1);
       return { oldPath: stripPrefix(raw.path1, "a/"), newPath: null, kind: "delete", hunks };
     }
     if (raw.status.startsWith("R")) {
+      const hunks = consumeSection(raw.path1, raw.path2);
       return { oldPath: stripPrefix(raw.path1, "a/"), newPath: stripPrefix(raw.path2, "b/"), kind: "rename", hunks };
     }
-    return { oldPath: stripPrefix(raw.path1, "a/"), newPath: stripPrefix(raw.path1, "a/"), kind: "modify", hunks };
+    if (raw.status.startsWith("C")) {
+      const hunks = consumeSection(raw.path1, raw.path2);
+      return { oldPath: null, newPath: stripPrefix(raw.path2, "b/"), kind: "add", hunks };
+    }
+    const relPath = stripPrefix(raw.path1, "a/");
+    const afterRawPath = `b/${relPath}`;
+    if (raw.status === "T") {
+      const deleteHunks = consumeSection(raw.path1, raw.path1);
+      const addHunks = consumeSection(afterRawPath, afterRawPath);
+      return { oldPath: relPath, newPath: relPath, kind: "modify", hunks: [...deleteHunks, ...addHunks] };
+    }
+    const hunks = consumeSection(raw.path1, afterRawPath);
+    return { oldPath: relPath, newPath: relPath, kind: "modify", hunks };
   });
+
+  if (sectionIndex !== sections.length) {
+    throw new HarnessError(
+      "PROCESS_ERROR",
+      `unconsumed git diff sections: consumed ${sectionIndex} of ${sections.length}`
+    );
+  }
+
+  return changes;
 }
 
 async function computeChanges(disposableRoot, beforeTree, afterTree) {
