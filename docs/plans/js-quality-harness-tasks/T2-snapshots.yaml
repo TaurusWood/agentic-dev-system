@@ -2,12 +2,12 @@
 task: "T2"
 title: "唯一快照会话、隔离依赖与公开执行入口"
 task_type: "feat"
-phase: "test"
-status: "planned"
+phase: "implementation"
+status: "coding"
 repository:
   full_name: "TaurusWood/agentic-dev-system"
   branch: "codex/js-quality-harness-plan"
-base_revision: "b59913bded9240e4dc9e0b20abae929e17762145"
+base_revision: "ca8eb6a0619eaeeb6e92c74df2cd3cd7debb76b2"
 product_contract:
   repository: "TaurusWood/agentic-dev-system"
   path: "docs/plans/js-quality-harness-plan-v1.md"
@@ -19,7 +19,19 @@ technical_contract:
   revision: "7baff293939348fec26cf4074b56f612700f38ba"
 test_mode: "independent"
 test_rationale: "部分暂存与跨快照读取会导致未检查内容被放行；独立验证真实 Git 树、生命周期和离线隔离。"
-test_contract: null
+test_contract:
+  revision: "ca8eb6a0619eaeeb6e92c74df2cd3cd7debb76b2"
+  paths:
+    - "packages/js-quality-harness/tests/snapshot-session.test.mjs"
+    - "packages/js-quality-harness/tests/fixtures/snapshot/**"
+  coverage:
+    - "T2-01: partial staging (index violation vs clean worktree and clean index vs worktree violation) plus explicit-base commit target ignoring dirty index/worktree via runChecks and cli.mjs"
+    - "T2-02: strict snapshot isolation for policy JSON, tsconfig, baseline, and path aliases between index and worktree, including staged-only policy failing closed in worktree mode"
+    - "T2-03: added/deleted/renamed files, space and non-ASCII paths, valid internal symlink and binary targetIdentity sensitivity, ignored artifact exclusion, and exit-2 rejection of escaping/cyclic symlinks, submodules (160000), and tracked node_modules or .harness/cache entries"
+    - "T2-04: index stat refresh stability (utimes + git update-index --really-refresh) preserving targetIdentity, and deterministic mid-run worktree/index mutation via isolated TMPDIR observer returning INPUT_CHANGED / exit 2"
+    - "T2-05: fail-closed exit 2 on missing commit base, nonexistent SHA, shallow clone missing base, unmerged index conflict, empty repo (no HEAD), missing offline store tarball (with no fallback to repoRoot node_modules), broken lockfile, unsupported dependency layouts (pnpm-workspace.yaml, workspace:/link:/file:, .pnpmfile.cjs, external modules-dir), skipped lifecycle scripts (--ignore-scripts), invalid CLI/policy options, and mismatched packageManager"
+    - "T2-06: multi-scope typecheck sharing a single session and disposable dependency preparation with consistent targetIdentity/policyHash, UNSUPPORTED_CHECK / exit 2 before T3/T4 modules exist (passing clean check once implemented), CLEANUP_FAILED / exit 2 overriding pass via mid-run chmod 0o555 in isolated TMPDIR, and unchanged repoRoot files/index"
+    - "T2-07: composite build (.cache/build.tsbuildinfo, outDir) isolated to disposable root and removed on exit, disposable node_modules TypeScript realpath isolation (ignoring poison repoRoot node_modules), and byte-identical consumer package.json and pnpm-lock.yaml before and after offline-install"
 applicable_standards:
   - "docs/standards/engineering-principles.md"
   - "docs/standards/failure-semantics.md"
@@ -68,10 +80,10 @@ focused_acceptance:
   - "覆盖实施规格 T2-01 至 T2-07"
   - "记录命令、版本、结果与未覆盖项；命令不等于已执行"
 freeze_integrity:
-  result: "NOT_RUN"
-  checked_at_revision: null
+  result: "PASS"
+  checked_at_revision: "ca8eb6a0619eaeeb6e92c74df2cd3cd7debb76b2"
   notes:
-    - "PRODUCT / DESIGN FREEZE 已由用户确认交叉审计与执行授权后建立；下游阶段须独立检查冻结路径、基线和依赖。"
+    - "PRODUCT / DESIGN FREEZE (7baff293), T1 TEST FREEZE (35789885), T1 done (96570048), and T2 TEST FREEZE (ca8eb6a0) verified."
 stop_conditions:
   - "合同 revision 为空、所需冻结未建立、依赖未完成或执行基线过期"
   - "冻结完整性失败或需要超出可写范围"
@@ -89,3 +101,18 @@ notes:
   - "external_read_scope 是仓库、版本和路径的显式只读来源；本地位置由执行环境绑定，不能把外仓路径当成本仓路径。"
   - "新包在调查 SHA 不存在时，不以 import 缺失作为语义失败证据；Test 记录 NOT_APPLICABLE 理由或可运行的最小旧策略对照。"
   - "T2 拥有 root export、唯一 CLI 和整个会话；从包目录启动固定 pnpm，离线安装在临时消费者树，原 node_modules 不复用。"
+test_evidence:
+  baseline_revision: "96570048f3fac538b54cdaaa3f3a58fb37aa1893"
+  baseline_result: "NOT_APPLICABLE"
+  expected_failure:
+    - "N/A: src/run-checks.mjs and src/cli.mjs do not exist at baseline 96570048f3fac538b54cdaaa3f3a58fb37aa1893; importing ../src/run-checks.mjs fails with ERR_MODULE_NOT_FOUND."
+  notes:
+    - "Fixture offline-install check with pnpm 10.6.5 (COREPACK_ENABLE_DOWNLOAD_PROMPT=0 COREPACK_ENABLE_NETWORK=0 pnpm install --frozen-lockfile --offline --ignore-scripts) passed in isolated tmpdir (279ms), resolving typescript@5.5.4 inside disposable node_modules."
+    - "Fixture tsc checks (-p tsconfig.app.json, -p tsconfig.test.json, -b --force) passed with TS 5.5.4 in isolated tmpdir."
+test_review:
+  verdict: "PASS_WITH_NOTES"
+  reviewer: "coordinator, independent of T2 Test Author context"
+  reviewed_at_revision: "ca8eb6a0619eaeeb6e92c74df2cd3cd7debb76b2"
+  notes:
+    - "Reviewed T2-01..T2-07 coverage, JSON v1 assertions, isolated TMPDIR observers, and offline pnpm fixture."
+    - "Adjusted T2-06 unimplemented-check assertion to require UNSUPPORTED_CHECK when src/expressions/check-expressions.mjs or src/parameters/check-parameters.mjs is absent and pass on the clean fixture once T3/T4 modules exist, keeping T2 frozen tests compatible with T3/T4 regression."
