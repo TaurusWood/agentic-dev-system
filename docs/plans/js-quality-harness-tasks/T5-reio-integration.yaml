@@ -42,12 +42,12 @@ read_scope:
   - ".gitlab-ci.yml"
 external_read_scope:
   - repository: "TaurusWood/agentic-dev-system"
-    revision: null
+    revision: "471083c1b808463523ac9c70630d8ea66aa62d94"
     paths:
       - "docs/plans/js-quality-harness-plan-v1.md"
       - "docs/plans/js-quality-harness-phase0.md"
       - "packages/js-quality-harness/**"
-    purpose: "执行前以 T1–T4 审核后的实际工具/合同 revision 替换 null；分别预检两仓"
+    purpose: "已写入 T1–T4 审核完成后的工具与合同 revision；执行前须分别预检两仓"
 write_scope:
   - "scripts/quality-gate.mjs"
   - "scripts/quality-gate.test.mjs"
@@ -85,10 +85,10 @@ focused_acceptance:
   - "覆盖实施规格 T5-01 至 T5-06"
   - "记录命令、版本、结果与未覆盖项；命令不等于已执行"
 freeze_integrity:
-  result: "NOT_RUN"
-  checked_at_revision: null
+  result: "PASS"
+  checked_at_revision: "471083c1b808463523ac9c70630d8ea66aa62d94"
   notes:
-    - "PRODUCT / DESIGN FREEZE 已由用户确认交叉审计与执行授权后建立；下游阶段须独立检查冻结路径、基线和依赖。"
+    - "PRODUCT / DESIGN FREEZE (7baff293) and T1–T4 completion (96570048, c208014a, 88af6dea, 471083c1) verified; T5 remains blocked on REIO frozen dependencies and CI template/runner prerequisites."
 stop_conditions:
   - "合同 revision 为空、所需冻结未建立、依赖未完成或执行基线过期"
   - "冻结完整性失败或需要超出可写范围"
@@ -111,6 +111,8 @@ prerequisite_evidence:
   checked_on: "2026-12-11"
   result: "BLOCKED"
   execution_started: false
+  reviewed_tool_revision: "471083c1b808463523ac9c70630d8ea66aa62d94"
+  reviewed_package_source_revision: "11ec2434c6541025d5987401f9ea3bf4e4a2d113"
   reio_checkout: "/Users/wuyukun/dev/reio"
   reio_revision: "ef26d82f32a0acdba3fd5cd0afd7da1295c3587e"
   reio_branch: "feat/fm/PR-1751"
@@ -136,7 +138,7 @@ prerequisite_evidence:
     runner_tag: "proptech-build-hive"
     observed_entry: "frozen install and build:$BUILD_MODE; no harness checkout, pinned tool verification, merge-base calculation or quality-gate invocation"
   unverified:
-    - "T1-T4 reviewed tool revision and immutable installation"
+    - "Immutable installation of reviewed T1-T4 tool (471083c1) in target CI/runner environment"
     - "Complete REIO frozen dependencies and offline store readiness"
     - "Runner access to fixed tool source and required quality-gate wiring"
     - "Actual CI job URL/logs, target/base, cold/hot timing"
