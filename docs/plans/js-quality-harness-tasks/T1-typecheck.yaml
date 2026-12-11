@@ -115,7 +115,7 @@ test_review:
     - "Source absent: target suite load failure is NOT_APPLICABLE, not semantic RED. Actual TS5.5.4 old-policy failure and TS18046 fixture output were verified independently of the future implementation."
     - "Semantic suite must pass without skip after Coding; green technical checks do not establish consumer/CI acceptance."
 
-implementation_revision: "7ea8724e44bf342c0589a25f36e3f4f0f981d428"
+implementation_revision: "5d23ac2837b32b8906e8514ee33b80f8f78aa908"
 module_reviews:
   - revision: "7ea8724e44bf342c0589a25f36e3f4f0f981d428"
     verdict: "CHANGES_REQUIRED"
@@ -126,4 +126,15 @@ module_reviews:
       - "inspect-project.mjs:55/59: external extends and build references can return pass and compile outside disposable root; recursively validate actual configuration graph and output boundaries."
       - "read-baseline.mjs:15/18: symlink baseline outside root can mask TS2322 as a baseline hit; reject escaped baseline input."
       - "check-types.mjs:13: unselected empty scope argv and reserved all policy scope are accepted; validate the complete TypePolicy."
+    next_stage: "Coding correction then independent Module CR"
+  - revision: "5d23ac2837b32b8906e8514ee33b80f8f78aa908"
+    verdict: "CHANGES_REQUIRED"
+    reviewer: "independent T1 Module Reviewer (c42b7eaf)"
+    freeze_integrity: "PASS"
+    validation: "T1 8/8 and full package 8/8 tests pass; protocol drift passes. Temp-dir probes caught 4 defects."
+    findings:
+      - "inspect-project.mjs:10-28,51-60: dangling symlink in compiler output options (outFile/tsBuildInfoFile) bypasses confined() and allows tsc to write outside disposable root."
+      - "inspect-project.mjs:58: inspectPaths ignores options.pathsBasePath when baseUrl is omitted, causing false-positive CONFIG_ERROR on valid subdirectory tsconfig paths."
+      - "inspect-project.mjs:35-40 & check-types.mjs:13-23,58-60: parseScopeArgv allows ['-b','--force','--force'], unselected scopes omit config-path validation, and invalid policy/scopes map to BASELINE_ERROR instead of INVALID_POLICY/INVALID_ARGUMENT."
+      - "check-types.mjs:55: compareDiagnostics compares line numbers lexicographically and omits column numbers."
     next_stage: "Coding correction then independent Module CR"
