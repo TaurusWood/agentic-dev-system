@@ -2,8 +2,8 @@
 task: "T4"
 title: "固定核心参数口径、函数配对与歧义判定"
 task_type: "feat"
-phase: "implementation"
-status: "coding"
+phase: "done"
+status: "done"
 repository:
   full_name: "TaurusWood/agentic-dev-system"
   branch: "codex/js-quality-harness-plan"
@@ -110,3 +110,14 @@ test_review:
   reviewed_at_revision: "542699848ca54fce65863fa789e706e25780066b"
   notes:
     - "Reviewed T4-01..T4-07 and T2-06 3-check coverage, MetricDetail schema assertions, ESLint oracle alignment, overload ambiguity, and duplicate-structure boundaries."
+implementation_revision: "11ec2434c6541025d5987401f9ea3bf4e4a2d113"
+module_reviews:
+  - revision: "11ec2434c6541025d5987401f9ea3bf4e4a2d113"
+    verdict: "PASS"
+    reviewer: "independent T4 Module Reviewer (b8c7352d)"
+    freeze_integrity: "PASS"
+    validation: "T4 8/8, full package 30/30, and protocol drift PASS; tmpdir parity/touch/scoping probes verified."
+    findings: []
+    notes:
+      - "Non-blocking: before parse failure falls back to empty beforeFunctions (consistent with T3)."
+    next_stage: "Unlock T5 prerequisite verification"
