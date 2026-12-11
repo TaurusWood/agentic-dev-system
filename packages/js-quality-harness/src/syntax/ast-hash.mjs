@@ -49,3 +49,15 @@ export function hashNormalizedAst(node) {
   const canonical = serialiseCanonicalAst(node);
   return createHash("sha256").update(canonical, "utf8").digest("hex");
 }
+
+/**
+ * Compute a deterministic SHA-256 hash of a normalized function AST node,
+ * ignoring the function node's own binding `id` (as well as location/comment/token/parent metadata)
+ * while preserving parameters, type annotations, and body semantics.
+ */
+export function hashNormalizedFunctionStructure(node) {
+  if (!node || typeof node !== "object") {
+    return hashNormalizedAst(node);
+  }
+  return hashNormalizedAst({ ...node, id: null });
+}

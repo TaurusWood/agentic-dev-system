@@ -1,7 +1,7 @@
-import { existsSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { checkExpressions } from "./expressions/check-expressions.mjs";
+import { checkParameters } from "./parameters/check-parameters.mjs";
 import { HarnessError, toolError } from "./result.mjs";
 import { buildRunReport, readToolMetadata, runWithSnapshotSession } from "./snapshot/session.mjs";
 import { checkTypes } from "./typecheck/check-types.mjs";
@@ -16,15 +16,7 @@ async function resolveRunner(checkId) {
     return (ctx, policy) => checkExpressions(ctx, policy.expressions);
   }
   if (checkId === "parameters") {
-    const modulePath = path.join(packageRoot, "src", "parameters", "check-parameters.mjs");
-    if (!existsSync(modulePath)) {
-      throw new HarnessError("UNSUPPORTED_CHECK", "check 'parameters' is not implemented yet");
-    }
-    const mod = await import(pathToFileURL(modulePath).href);
-    if (typeof mod.checkParameters !== "function") {
-      throw new HarnessError("UNSUPPORTED_CHECK", "checkParameters export is missing");
-    }
-    return (ctx, policy) => mod.checkParameters(ctx, policy.parameters);
+    return (ctx, policy) => checkParameters(ctx, policy.parameters);
   }
   throw new HarnessError("INVALID_ARGUMENT", `unknown check: ${String(checkId)}`);
 }

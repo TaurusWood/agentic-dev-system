@@ -154,14 +154,17 @@ export function parseAndLintWithEslint(relPath, text, { plugins = {}, rules = {}
     };
   }
 
-  const nodeBySpan = indexAstNodes(capturedAst, capturedVisitorKeys, targetNodeTypes);
+  const ruleMessages = messages.filter((msg) => Boolean(msg.ruleId));
+  const nodeBySpan =
+    ruleMessages.length > 0 && targetNodeTypes && targetNodeTypes.size > 0
+      ? indexAstNodes(capturedAst, capturedVisitorKeys, targetNodeTypes)
+      : null;
   const hits = [];
-  for (const msg of messages) {
-    if (!msg.ruleId) continue;
+  for (const msg of ruleMessages) {
     const endLine = msg.endLine ?? msg.line;
     const endColumn = msg.endColumn ?? msg.column;
     const key = spanKey(msg.line, msg.column, endLine, endColumn);
-    const node = nodeBySpan.get(key);
+    const node = nodeBySpan?.get(key);
     if (!node) {
       throw new HarnessError(
         "UNEXPECTED_ERROR",
@@ -183,6 +186,7 @@ export function parseAndLintWithEslint(relPath, text, { plugins = {}, rules = {}
   return {
     syntaxError: null,
     ast: capturedAst,
+    visitorKeys: capturedVisitorKeys,
     hits,
   };
 }

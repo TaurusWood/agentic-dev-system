@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { resolveExpressionPlan } from "./expressions/policy.mjs";
+import { validateParametersPolicy } from "./parameters/policy.mjs";
 import { HarnessError } from "./result.mjs";
 import { parseScopeArgv } from "./typecheck/inspect-project.mjs";
 
@@ -24,18 +25,6 @@ export function validateRelativePolicyPath(value, label = "policyPath", code = "
     throw new HarnessError(code, `${label} must not escape repository root`);
   }
   return normalised;
-}
-
-function validateGlobArray(value, label, { allowEmpty }) {
-  if (!Array.isArray(value)) {
-    throw new HarnessError("INVALID_POLICY", `${label} must be an array`);
-  }
-  if (!allowEmpty && value.length === 0) {
-    throw new HarnessError("INVALID_POLICY", `${label} must be a non-empty array`);
-  }
-  for (const item of value) {
-    validateRelativePolicyPath(item, label, "INVALID_POLICY");
-  }
 }
 
 function validateTypecheckPolicy(policy) {
@@ -66,29 +55,6 @@ function validateTypecheckPolicy(policy) {
       throw new HarnessError("INVALID_POLICY", "typecheck scope names must be non-empty and cannot be 'all'");
     }
     parseScopeArgv(argv);
-  }
-}
-
-function validateParametersPolicy(parameters, required) {
-  if (parameters === null) {
-    if (required) {
-      throw new HarnessError("INVALID_POLICY", "policy.parameters must not be null when parameters check is selected");
-    }
-    return;
-  }
-  if (!isPlainObject(parameters)) {
-    throw new HarnessError("INVALID_POLICY", "policy.parameters must be an object or null");
-  }
-  if (Object.keys(parameters).some((key) => !["files", "ignores", "limit"].includes(key))) {
-    throw new HarnessError("INVALID_POLICY", "parameters policy contains unknown field");
-  }
-  if (!Object.hasOwn(parameters, "files") || !Object.hasOwn(parameters, "ignores") || !Object.hasOwn(parameters, "limit")) {
-    throw new HarnessError("INVALID_POLICY", "parameters policy missing required field");
-  }
-  validateGlobArray(parameters.files, "parameters.files", { allowEmpty: false });
-  validateGlobArray(parameters.ignores, "parameters.ignores", { allowEmpty: true });
-  if (!Number.isSafeInteger(parameters.limit) || parameters.limit < 0) {
-    throw new HarnessError("INVALID_POLICY", "parameters.limit must be a non-negative integer");
   }
 }
 
@@ -143,7 +109,7 @@ export async function readPolicy(ctx, policyPath, checks) {
       throw new HarnessError("INVALID_POLICY", "policy.parameters is required when parameters is selected");
     }
   } else {
-    validateParametersPolicy(policy.parameters, wantsParameters);
+    validateParametersPolicy(policy.parameters, { required: wantsParameters });
   }
 
   const policyHash = createHash("sha256").update(bytes).digest("hex");
