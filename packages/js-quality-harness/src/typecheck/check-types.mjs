@@ -1,5 +1,7 @@
+import { realpathSync } from "node:fs";
+import { realpath, stat } from "node:fs/promises";
 import path from "node:path";
-import { resultOutcome, toolError, typeDiagnostic } from "../result.mjs";
+import { HarnessError, resultOutcome, toolError, typeDiagnostic } from "../result.mjs";
 import { inspectProject, parseScopeArgv } from "./inspect-project.mjs";
 import { readBaseline } from "./read-baseline.mjs";
 import { runTsc } from "./run-tsc.mjs";
@@ -10,36 +12,143 @@ function emptyResult(diagnostics = []) {
   return { id: "typecheck", outcome: resultOutcome(diagnostics), diagnostics, baselineHits: [], scopes: [], executions: [], filesExamined: null };
 }
 
+function isPlainObject(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+function validateRelativePath(value, label) {
+  if (typeof value !== "string" || !value.trim()) {
+    throw new HarnessError("INVALID_POLICY", `${label} must be a non-empty relative path`);
+  }
+  if (path.isAbsolute(value) || /^[a-zA-Z]:/.test(value)) {
+    throw new HarnessError("INVALID_POLICY", `${label} must be a relative path`);
+  }
+  const normalised = value.replaceAll("\\", "/").replace(/^\.\//, "");
+  if (!normalised || normalised === "." || path.posix.isAbsolute(normalised) || normalised.split("/").includes("..")) {
+    throw new HarnessError("INVALID_POLICY", `${label} must be a relative path without ..`);
+  }
+}
+
+async function validateContext(ctx) {
+  if (!isPlainObject(ctx)) {
+    throw new HarnessError("INVALID_ARGUMENT", "check context must be an object");
+  }
+  if (typeof ctx.root !== "string" || !ctx.root.trim() || !path.isAbsolute(ctx.root)) {
+    throw new HarnessError("INVALID_ARGUMENT", "check context root must be an absolute path");
+  }
+  if (ctx.readAfter !== undefined && typeof ctx.readAfter !== "function") {
+    throw new HarnessError("INVALID_ARGUMENT", "check context readAfter must be a function");
+  }
+  let stats;
+  try {
+    stats = await stat(ctx.root);
+  } catch {
+    throw new HarnessError("INVALID_ARGUMENT", "check context root does not exist");
+  }
+  if (!stats.isDirectory()) {
+    throw new HarnessError("INVALID_ARGUMENT", "check context root must be a directory");
+  }
+  return realpath(ctx.root);
+}
+
 function validPolicy(policy) {
-  if (!policy || typeof policy !== "object" || !Number.isInteger(policy.timeoutMs) || policy.timeoutMs <= 0 || !policy.scopes || typeof policy.scopes !== "object" || Array.isArray(policy.scopes)) throw new Error("invalid typecheck policy");
-  if (Object.keys(policy).some((key) => !["baseline", "timeoutMs", "scopes"].includes(key))) throw new Error("invalid typecheck policy field");
-  if (!(policy.baseline === null || typeof policy.baseline === "string")) throw new Error("baseline must be a relative path or null");
+  if (!isPlainObject(policy)) {
+    throw new HarnessError("INVALID_POLICY", "invalid typecheck policy");
+  }
+  if (Object.keys(policy).some((key) => !["baseline", "timeoutMs", "scopes"].includes(key))) {
+    throw new HarnessError("INVALID_POLICY", "invalid typecheck policy field");
+  }
+  if (!Object.hasOwn(policy, "baseline") || !Object.hasOwn(policy, "timeoutMs") || !Object.hasOwn(policy, "scopes")) {
+    throw new HarnessError("INVALID_POLICY", "invalid typecheck policy: missing required field");
+  }
+  if (!Number.isSafeInteger(policy.timeoutMs) || policy.timeoutMs <= 0) {
+    throw new HarnessError("INVALID_POLICY", "invalid typecheck policy: timeoutMs must be a positive integer");
+  }
+  if (policy.baseline !== null) {
+    validateRelativePath(policy.baseline, "baseline");
+  }
+  if (!isPlainObject(policy.scopes)) {
+    throw new HarnessError("INVALID_POLICY", "invalid typecheck policy: scopes must be an object");
+  }
   const entries = Object.entries(policy.scopes);
-  if (entries.length === 0) throw new Error("typecheck policy must declare at least one scope");
+  if (entries.length === 0) {
+    throw new HarnessError("INVALID_POLICY", "typecheck policy must declare at least one scope");
+  }
   for (const [name, argv] of entries) {
-    if (!name || name === "all") throw new Error("scope names must be non-empty and cannot be all");
+    if (!name || !name.trim() || name === "all") {
+      throw new HarnessError("INVALID_POLICY", "scope names must be non-empty and cannot be all");
+    }
     parseScopeArgv(argv);
   }
 }
 
 function selectedScopes(policy, scopes) {
-  if (!Array.isArray(scopes) || scopes.length === 0 || new Set(scopes).size !== scopes.length) throw new Error("scopes must be a non-empty unique array");
-  if (scopes.includes("--update-baseline")) throw new Error("--update-baseline is not supported");
-  if (scopes.includes("all")) { if (scopes.length !== 1) throw new Error("all must be selected alone"); return Object.keys(policy.scopes); }
-  for (const scope of scopes) if (typeof scope !== "string" || !Object.hasOwn(policy.scopes, scope)) throw new Error(`unknown scope: ${scope}`);
+  if (!Array.isArray(scopes) || scopes.length === 0 || scopes.some((scope) => typeof scope !== "string" || !scope.trim())) {
+    throw new HarnessError("INVALID_ARGUMENT", "scopes must be a non-empty string array");
+  }
+  if (scopes.includes("--update-baseline")) {
+    throw new HarnessError("INVALID_ARGUMENT", "--update-baseline is not supported");
+  }
+  if (new Set(scopes).size !== scopes.length) {
+    throw new HarnessError("INVALID_ARGUMENT", "scopes must not contain duplicates");
+  }
+  if (scopes.includes("all")) {
+    if (scopes.length !== 1) throw new HarnessError("INVALID_ARGUMENT", "all must be selected alone");
+    return Object.keys(policy.scopes);
+  }
+  for (const scope of scopes) {
+    if (!Object.hasOwn(policy.scopes, scope)) throw new HarnessError("INVALID_ARGUMENT", `unknown scope: ${scope}`);
+  }
   return scopes;
 }
 
-function parseOutput(stdout, root, scope) {
+function isConfinedRelative(relative) {
+  return Boolean(relative) && relative !== "." && relative !== ".." && !relative.startsWith("../") && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+}
+
+function resolveDiagnosticPath(source, rawRoot, realRoot) {
+  if (path.isAbsolute(source)) {
+    const resolved = path.resolve(source);
+    try {
+      const realSource = realpathSync(resolved);
+      const fromReal = path.relative(realRoot, realSource).split(path.sep).join("/");
+      if (isConfinedRelative(fromReal)) return fromReal;
+    } catch {
+      const fromReal = path.relative(realRoot, resolved).split(path.sep).join("/");
+      if (isConfinedRelative(fromReal)) return fromReal;
+      const fromRaw = path.relative(rawRoot, resolved).split(path.sep).join("/");
+      if (isConfinedRelative(fromRaw)) return fromRaw;
+    }
+    throw new Error(`uncontrolled diagnostic path: ${source}`);
+  }
+  const resolved = path.resolve(realRoot, source);
+  const relative = path.relative(realRoot, resolved).split(path.sep).join("/");
+  if (!isConfinedRelative(relative)) {
+    throw new Error(`uncontrolled diagnostic path: ${source}`);
+  }
+  try {
+    const realSource = realpathSync(resolved);
+    const fromReal = path.relative(realRoot, realSource).split(path.sep).join("/");
+    if (!isConfinedRelative(fromReal)) {
+      throw new Error(`uncontrolled diagnostic path: ${source}`);
+    }
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
+  return relative;
+}
+
+function parseOutput(stdout, rawRoot, realRoot, scope) {
   const diagnostics = []; let current = null;
   for (const raw of stdout.split(/\r?\n/)) {
     if (!raw) continue;
     const match = /^(.*)\((\d+),(\d+)\): error TS(\d+):\s*(.*)$/.exec(raw) || /^(.*):(\d+):(\d+) - error TS(\d+):\s*(.*)$/.exec(raw);
     if (match) {
       const source = match[1].replaceAll("\\", "/");
-      const absolute = path.resolve(root, source);
-      const relative = path.relative(root, absolute).split(path.sep).join("/");
-      if (relative.startsWith("../") || path.isAbsolute(relative) || !SOURCE_EXTENSIONS.has(path.extname(relative))) throw new Error(`uncontrolled diagnostic path: ${source}`);
+      const relative = resolveDiagnosticPath(source, rawRoot, realRoot);
+      if (!SOURCE_EXTENSIONS.has(path.extname(relative))) throw new Error(`uncontrolled diagnostic path: ${source}`);
       const line = Number(match[2]); const column = Number(match[3]);
       if (line < 1 || column < 1) throw new Error("diagnostic positions must be positive");
       current = typeDiagnostic({ code: match[4], message: match[5], path: relative, line, column, scope });
@@ -51,14 +160,40 @@ function parseOutput(stdout, root, scope) {
   return diagnostics;
 }
 
+function compareStrings(a, b) {
+  const left = a ?? "";
+  const right = b ?? "";
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
 function signature(diagnostic) { return `${diagnostic.path}(line ${diagnostic.range.start.line}): ${diagnostic.code}`; }
-function compareDiagnostics(a, b) { return `${a.path}\0${a.range?.start.line || 0}\0${a.code}`.localeCompare(`${b.path}\0${b.range?.start.line || 0}\0${b.code}`); }
+function compareDiagnostics(a, b) {
+  return (
+    compareStrings(a.path, b.path) ||
+    (a.range?.start.line ?? 0) - (b.range?.start.line ?? 0) ||
+    (a.range?.start.column ?? 0) - (b.range?.start.column ?? 0) ||
+    compareStrings(a.code, b.code) ||
+    compareStrings(a.scope, b.scope) ||
+    compareStrings(a.message, b.message)
+  );
+}
 
 export async function checkTypes(ctx, policy, requestedScopes) {
+  let realRoot;
   let scopes;
-  try { validPolicy(policy); scopes = selectedScopes(policy, requestedScopes); }
-  catch (error) { return emptyResult([toolError(String(error.message).includes("update-baseline") ? "INVALID_ARGUMENT" : String(error.message).startsWith("invalid typecheck") || String(error.message).includes("scope") || String(error.message).includes("policy") ? "INVALID_POLICY" : "BASELINE_ERROR", String(error.message))]); }
+  try {
+    realRoot = await validateContext(ctx);
+    validPolicy(policy);
+    scopes = selectedScopes(policy, requestedScopes);
+    if (policy.baseline !== null && typeof ctx.readAfter !== "function") {
+      throw new HarnessError("INVALID_ARGUMENT", "check context must provide readAfter when baseline is configured");
+    }
+  } catch (error) {
+    const code = error instanceof HarnessError && error.code ? error.code : "INVALID_ARGUMENT";
+    return emptyResult([toolError(code, String(error.message || error))]);
+  }
 
+  const rawRoot = path.resolve(ctx.root);
   const result = emptyResult(); const baselineHits = new Set();
   const preflight = new Map();
   for (const scope of scopes) {
@@ -83,11 +218,29 @@ export async function checkTypes(ctx, policy, requestedScopes) {
     const argv = policy.scopes[scope];
     const execution = await runTsc(ctx.root, argv, policy.timeoutMs);
     result.executions.push({ scope, argv: execution.argv, status: execution.status, signal: execution.signal, error: execution.error, timedOut: execution.timedOut, stdout: execution.stdout, stderr: execution.stderr });
+    if (execution.overflow) {
+      result.diagnostics.push(toolError("OUTPUT_ERROR", "TypeScript process output exceeded limit", scope));
+      result.scopes.push({ name: scope, outcome: "tool-error", baselineHits: [] });
+      continue;
+    }
+    if (execution.error || execution.timedOut || execution.signal || execution.stderr || ![0, 1, 2].includes(execution.status)) {
+      result.diagnostics.push(toolError("PROCESS_ERROR", "TypeScript process did not produce a valid successful or diagnostic result", scope));
+      result.scopes.push({ name: scope, outcome: "tool-error", baselineHits: [] });
+      continue;
+    }
     let diagnostics;
-    try { diagnostics = parseOutput(execution.stdout, ctx.root, scope); }
+    try { diagnostics = parseOutput(execution.stdout, rawRoot, realRoot, scope); }
     catch (error) { result.diagnostics.push(toolError("OUTPUT_ERROR", error.message, scope)); result.scopes.push({ name: scope, outcome: "tool-error", baselineHits: [] }); continue; }
-    const processFailure = execution.error || execution.signal || execution.timedOut || execution.overflow || execution.stderr || ![0, 1, 2].includes(execution.status) || (execution.status === 0 && diagnostics.length > 0) || (execution.status !== 0 && diagnostics.length === 0);
-    if (processFailure) { result.diagnostics.push(toolError(execution.overflow || diagnostics.length > 0 ? "OUTPUT_ERROR" : "PROCESS_ERROR", "TypeScript process did not produce a valid successful or diagnostic result", scope)); result.scopes.push({ name: scope, outcome: "tool-error", baselineHits: [] }); continue; }
+    if (execution.status === 0 && diagnostics.length > 0) {
+      result.diagnostics.push(toolError("OUTPUT_ERROR", "TypeScript exited 0 despite emitting diagnostics", scope));
+      result.scopes.push({ name: scope, outcome: "tool-error", baselineHits: [] });
+      continue;
+    }
+    if (execution.status !== 0 && diagnostics.length === 0) {
+      result.diagnostics.push(toolError("PROCESS_ERROR", "TypeScript exited non-zero without diagnostics", scope));
+      result.scopes.push({ name: scope, outcome: "tool-error", baselineHits: [] });
+      continue;
+    }
     const scopeHits = [];
     for (const diagnostic of diagnostics) {
       const key = signature(diagnostic);

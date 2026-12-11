@@ -1,3 +1,11 @@
+export class HarnessError extends Error {
+  constructor(code, message) {
+    super(message);
+    this.name = "HarnessError";
+    this.code = code;
+  }
+}
+
 export function serialiseError(error) {
   if (!error) return null;
   return {
