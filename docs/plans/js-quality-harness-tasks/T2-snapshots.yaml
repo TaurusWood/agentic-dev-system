@@ -116,3 +116,14 @@ test_review:
   notes:
     - "Reviewed T2-01..T2-07 coverage, JSON v1 assertions, isolated TMPDIR observers, and offline pnpm fixture."
     - "Adjusted T2-06 unimplemented-check assertion to require UNSUPPORTED_CHECK when src/expressions/check-expressions.mjs or src/parameters/check-parameters.mjs is absent and pass on the clean fixture once T3/T4 modules exist, keeping T2 frozen tests compatible with T3/T4 regression."
+implementation_revision: "4a9c63f770b276394e0ad3cfc06f7d260eb3ebf7"
+module_reviews:
+  - revision: "4a9c63f770b276394e0ad3cfc06f7d260eb3ebf7"
+    verdict: "CHANGES_REQUIRED"
+    reviewer: "independent T2 Module Reviewer (1138ccfa)"
+    freeze_integrity: "PASS"
+    validation: "T2 7/7, full package 15/15, protocol drift PASS. Tmpdir probes found 2 defects."
+    findings:
+      - "src/snapshot/capture.mjs:401-452: parsePatchWithRaw desynchronizes rawEntries and sections on Git typechange (T), corrupting hunks of subsequent changed files."
+      - "src/snapshot/capture.mjs:308-314: captureWorktreeTree throws uncaught ENOTDIR when a tracked directory is replaced by a regular file in worktree."
+    next_stage: "Coding correction then independent Module CR"
