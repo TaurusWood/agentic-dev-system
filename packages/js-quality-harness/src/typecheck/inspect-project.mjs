@@ -10,14 +10,20 @@ function inside(root, candidate) {
 async function confined(root, candidate, label, required = false) {
   const absolute = path.resolve(candidate);
   if (!inside(root, absolute)) throw new Error(`${label} escapes the disposable root`);
-  try {
-    const resolved = await realpath(absolute);
-    if (!inside(root, resolved)) throw new Error(`${label} resolves outside the disposable root`);
-    return resolved;
-  } catch (error) {
-    if (error.code === "ENOENT" && !required) return absolute;
-    if (error.code === "ENOENT") throw new Error(`${label} does not exist`);
-    throw error;
+  let existing = absolute;
+  while (true) {
+    try {
+      const resolvedExisting = await realpath(existing);
+      const resolved = path.join(resolvedExisting, path.relative(existing, absolute));
+      if (!inside(root, resolved)) throw new Error(`${label} resolves outside the disposable root`);
+      if (required && existing !== absolute) throw new Error(`${label} does not exist`);
+      return resolved;
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+      const parent = path.dirname(existing);
+      if (parent === existing) throw new Error(`${label} does not exist`);
+      existing = parent;
+    }
   }
 }
 
@@ -85,8 +91,10 @@ export async function inspectProject(root, argv) {
       for (const file of configFiles) try { await confined(realRoot, file, "configuration file", true); } catch (error) { errors.push(error.message); }
       try { await inspectPaths(realRoot, parsed.options); } catch (error) { errors.push(error.message); }
       for (const source of parsed.fileNames || []) try { await confined(realRoot, source, "source file", true); } catch (error) { errors.push(error.message); }
+      const program = ts.createProgram({ rootNames: parsed.fileNames, options: parsed.options, projectReferences: parsed.projectReferences });
+      for (const source of program.getSourceFiles()) try { await confined(realRoot, source.fileName, "resolved source file", true); } catch (error) { errors.push(error.message); }
       for (const reference of parsed.projectReferences || []) {
-        try { await visit(await confined(realRoot, reference.path, "project reference", true)); } catch (error) { errors.push(error.message); }
+        try { await visit(await confined(realRoot, ts.resolveProjectReferencePath(reference), "project reference", true)); } catch (error) { errors.push(error.message); }
       }
     }
     visiting.delete(config); visited.add(config);
