@@ -3,7 +3,7 @@ task: "T1"
 title: "类型检查库：配置预检、只读基线与失败分类"
 task_type: "feat"
 phase: "implementation"
-status: "test-frozen"
+status: "coding"
 repository:
   full_name: "TaurusWood/agentic-dev-system"
   branch: "codex/js-quality-harness-plan"
@@ -114,3 +114,16 @@ test_review:
     - "Reviewed T1-01..08 behavior and JSON assertions, corrected contradictory clean fixture, removed missing-import green path, fixed config API and dereferenced compiler-copy isolation before freeze."
     - "Source absent: target suite load failure is NOT_APPLICABLE, not semantic RED. Actual TS5.5.4 old-policy failure and TS18046 fixture output were verified independently of the future implementation."
     - "Semantic suite must pass without skip after Coding; green technical checks do not establish consumer/CI acceptance."
+
+implementation_revision: "7ea8724e44bf342c0589a25f36e3f4f0f981d428"
+module_reviews:
+  - revision: "7ea8724e44bf342c0589a25f36e3f4f0f981d428"
+    verdict: "CHANGES_REQUIRED"
+    reviewer: "independent t1_cr context"
+    freeze_integrity: "PASS"
+    validation: "T1 8/8 and full package 8/8 tests pass; protocol drift passes. Passing tests do not cover the findings."
+    findings:
+      - "inspect-project.mjs:55/59: external extends and build references can return pass and compile outside disposable root; recursively validate actual configuration graph and output boundaries."
+      - "read-baseline.mjs:15/18: symlink baseline outside root can mask TS2322 as a baseline hit; reject escaped baseline input."
+      - "check-types.mjs:13: unselected empty scope argv and reserved all policy scope are accepted; validate the complete TypePolicy."
+    next_stage: "Coding correction then independent Module CR"
