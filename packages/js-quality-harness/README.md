@@ -1,4 +1,7 @@
 # JS Quality Harness
 
-Private Phase 0 experiment. T1 exposes `@tauruswood/js-quality-harness/typecheck` for
-the internal `checkTypes(context, policy, scopes)` library API only; it does not ship a CLI.
+Private Phase 0 quality harness package.
+
+- `.`: exports `runChecks(options)` returning a JSON v1 `RunReport` over a single immutable Git snapshot session (`worktree`, `index`, or explicit `commit` + `base`).
+- `./typecheck`: exports `checkTypes(context, policy, scopes)` for internal/unit usage.
+- `src/cli.mjs`: CLI entrypoint (`--repo`, `--target`, `--base`, `--policy`, `--checks`, `--scopes`, `--prepare-dependencies`, `--format json`), emitting one JSON v1 `RunReport` to `stdout` and exiting `0` (pass), `1` (violation), or `2` (tool-error).
