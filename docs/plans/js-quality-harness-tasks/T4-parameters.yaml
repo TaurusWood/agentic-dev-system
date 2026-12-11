@@ -1,0 +1,85 @@
+# Phase 0A 执行任务包；冻结与运行证据随阶段记录。
+task: "T4"
+title: "固定核心参数口径、函数配对与歧义判定"
+task_type: "feat"
+phase: "test"
+status: "planned"
+repository:
+  full_name: "TaurusWood/agentic-dev-system"
+  branch: "codex/js-quality-harness-plan"
+base_revision: "b59913bded9240e4dc9e0b20abae929e17762145"
+product_contract:
+  repository: "TaurusWood/agentic-dev-system"
+  path: "docs/plans/js-quality-harness-plan-v1.md"
+  revision: null
+technical_contract:
+  repository: "TaurusWood/agentic-dev-system"
+  path: "docs/plans/js-quality-harness-phase0.md"
+  section: "7. T4"
+  revision: null
+test_mode: "independent"
+test_rationale: "参数首次越线和不确定身份会导致误放行或追缴旧债；独立验证六个阈值场景及候选规则。"
+test_contract: null
+applicable_standards:
+  - "docs/standards/engineering-principles.md"
+  - "docs/standards/failure-semantics.md"
+approved_exceptions: []
+depends_on:
+  - "T3"
+read_scope:
+  - "AGENTS.md"
+  - "docs/plans/js-quality-harness-plan-v1.md"
+  - "docs/plans/js-quality-harness-phase0.md"
+  - "skills/agentic-development/references/**"
+  - "packages/js-quality-harness/**"
+external_read_scope:
+  - repository: "REInventVenturesPteLtd/super-apps/fe/reio"
+    revision: "ef26d82f32a0acdba3fd5cd0afd7da1295c3587e"
+    paths:
+      - "eslint.config.mjs"
+    purpose: "只读核对已锁定来源，不授予外仓写入权"
+write_scope:
+  - "packages/js-quality-harness/README.md"
+  - "packages/js-quality-harness/src/parameters/**"
+  - "packages/js-quality-harness/src/syntax/**"
+  - "packages/js-quality-harness/src/read-policy.mjs"
+  - "packages/js-quality-harness/src/run-checks.mjs"
+  - "packages/js-quality-harness/tests/parameters.test.mjs"
+  - "packages/js-quality-harness/tests/fixtures/parameters/**"
+forbidden_scope:
+  - "skills/**"
+  - "prompts/**"
+  - "templates/**"
+  - "plugins/**"
+  - "docs/standards/**"
+change_impact: null
+validation:
+  - "node --test packages/js-quality-harness/tests/parameters.test.mjs"
+  - "node --test packages/js-quality-harness/tests/*.test.mjs"
+  - "node scripts/check-protocol-drift.mjs"
+focused_acceptance:
+  - "补齐实施规格 T2-06 的 typecheck + expressions + parameters 真实组合回归"
+  - "覆盖实施规格 T4-01 至 T4-07"
+  - "记录命令、版本、结果与未覆盖项；命令不等于已执行"
+freeze_integrity:
+  result: "NOT_RUN"
+  checked_at_revision: null
+  notes:
+    - "调查基线不含新实现/冻结文档；审核与提交后刷新合同及依赖版本。"
+stop_conditions:
+  - "合同 revision 为空、所需冻结未建立、依赖未完成或执行基线过期"
+  - "冻结完整性失败或需要超出可写范围"
+  - "需要改用另一套 max-params 口径或实现其他指标"
+  - "需要跨任意文件搜索旧债配对"
+  - "频繁歧义使真实试点无法使用，需调整已批准支持边界"
+handoff:
+  on_success: "进入新的独立 Module CR 上下文；审核完成才解锁后继任务"
+  on_freeze_break: "owning-stage"
+notes:
+  - "用户于 2026-12-11 授权 Phase 0A 执行及范围内本地基线/实施/冻结提交；不 push。"
+  - "validation 的 cwd 为本任务 repository 根；命令中无解释性后缀。"
+  - "独立 Test 只可写以下测试/fixture；Coding 有效范围由 write_scope 减去已冻结 test_contract.paths 得到，并在 handoff 明列，不默改冻结设计。"
+  - "本任务测试路径：packages/js-quality-harness/tests/parameters.test.mjs，packages/js-quality-harness/tests/fixtures/parameters/**"
+  - "external_read_scope 是仓库、版本和路径的显式只读来源；本地位置由执行环境绑定，不能把外仓路径当成本仓路径。"
+  - "新包在调查 SHA 不存在时，不以 import 缺失作为语义失败证据；Test 记录 NOT_APPLICABLE 理由或可运行的最小旧策略对照。"
+  - "复用/扩展 syntax 辅助时保留 T3 的冻结行为；不改 package exports，不另开读取 Git 的入口。"
