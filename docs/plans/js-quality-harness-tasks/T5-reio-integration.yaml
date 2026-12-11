@@ -106,3 +106,38 @@ notes:
   - "本任务测试路径：scripts/quality-gate.test.mjs，scripts/tsc-gate.test.mjs，scripts/lint/config.test.mjs"
   - "external_read_scope 是仓库、版本和路径的显式只读来源；本地位置由执行环境绑定，不能把外仓路径当成本仓路径。"
   - "同一安装准备可填充 pnpm store；正式检查必须 offline。真实 CI 未验证时，不标完成；保留 .gitlab-ci.yml 已有 reio-fe-v1.2。"
+
+prerequisite_evidence:
+  checked_on: "2026-12-11"
+  result: "BLOCKED"
+  execution_started: false
+  reio_checkout: "/Users/wuyukun/dev/reio"
+  reio_revision: "ef26d82f32a0acdba3fd5cd0afd7da1295c3587e"
+  reio_branch: "feat/fm/PR-1751"
+  existing_tests:
+    command: "node --test scripts/tsc-gate.test.mjs scripts/lint/*.test.mjs"
+    total: 38
+    passed: 10
+    failed: 28
+    first_blocker: "ESLint config tests cannot resolve eslint-plugin-sonarjs; manifest/lock declare 4.2.3 but installed package is missing. Restore frozen installation before determining remaining failures."
+  installed_versions:
+    node: "24.19.0"
+    pnpm: "10.6.5"
+    typescript: "5.5.4"
+    eslint: "10.13.0"
+    typescript_eslint: "8.71.2"
+  ci_template:
+    repository: "REInventVenturesPteLtd/super-apps/reio-cicd-manager"
+    revision: "291f87e7d9db5a367a59d37cc6391a5e6b66540c"
+    ref: "reio-fe-v1.2"
+    path: "fe-templates/reio-portal-v2/.gitlab-ci.yml"
+    node: "22"
+    pnpm: "10.6.5"
+    runner_tag: "proptech-build-hive"
+    observed_entry: "frozen install and build:$BUILD_MODE; no harness checkout, pinned tool verification, merge-base calculation or quality-gate invocation"
+  unverified:
+    - "T1-T4 reviewed tool revision and immutable installation"
+    - "Complete REIO frozen dependencies and offline store readiness"
+    - "Runner access to fixed tool source and required quality-gate wiring"
+    - "Actual CI job URL/logs, target/base, cold/hot timing"
+  protected_changes: "REIO .gitlab-ci.yml ref reio-fe-v1.0 -> reio-fe-v1.2 and five docs files preserved; no REIO writes, installation or pipeline trigger performed."

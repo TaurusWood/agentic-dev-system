@@ -2,12 +2,12 @@
 task: "T1"
 title: "类型检查库：配置预检、只读基线与失败分类"
 task_type: "feat"
-phase: "test"
-status: "ready"
+phase: "implementation"
+status: "test-frozen"
 repository:
   full_name: "TaurusWood/agentic-dev-system"
   branch: "codex/js-quality-harness-plan"
-base_revision: "7baff293939348fec26cf4074b56f612700f38ba"
+base_revision: "3578988588f9ba12d8924080d0a6f6bf50fc6278"
 product_contract:
   repository: "TaurusWood/agentic-dev-system"
   path: "docs/plans/js-quality-harness-plan-v1.md"
@@ -20,7 +20,7 @@ technical_contract:
 test_mode: "independent"
 test_rationale: "配置与进程失败误放行影响门禁可信性，独立验证配置错误、真实进程和只读基线。"
 test_contract:
-  revision: null
+  revision: "3578988588f9ba12d8924080d0a6f6bf50fc6278"
   paths:
     - "packages/js-quality-harness/tests/typecheck.test.mjs"
     - "packages/js-quality-harness/tests/fixtures/typecheck/**"
