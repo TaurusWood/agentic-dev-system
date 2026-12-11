@@ -2,8 +2,8 @@
 task: "T3"
 title: "三条表达式规则及明确的增量范围"
 task_type: "feat"
-phase: "implementation"
-status: "coding"
+phase: "done"
+status: "done"
 repository:
   full_name: "TaurusWood/agentic-dev-system"
   branch: "codex/js-quality-harness-plan"
@@ -116,3 +116,12 @@ test_review:
   notes:
     - "Reviewed T3-01..T3-06 and T2-06 combined coverage, exact range math, and REIO rule fidelity."
     - "Fixed src/positives.tsx in T3-05 so the TSX conditional object test uses an ObjectExpression branch (`const box = a ? { k: 1, m: 2 } : null`) rather than a MemberExpression (`{ k: 1, m: 2 }.k`) before establishing TEST FREEZE."
+implementation_revision: "b2ef17c7ad74a1da9122259db040522e1c3447e1"
+module_reviews:
+  - revision: "b2ef17c7ad74a1da9122259db040522e1c3447e1"
+    verdict: "PASS"
+    reviewer: "independent T3 Module Reviewer (f2aa2f57)"
+    freeze_integrity: "PASS"
+    validation: "T3 7/7, full package 22/22, protocol drift, and pnpm --frozen-lockfile --offline --ignore-scripts all PASS; tmpdir boundary probes verified."
+    findings: []
+    next_stage: "Unlock T4"
