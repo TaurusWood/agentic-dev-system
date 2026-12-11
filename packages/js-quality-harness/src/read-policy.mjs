@@ -1,15 +1,10 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
+import { resolveExpressionPlan } from "./expressions/policy.mjs";
 import { HarnessError } from "./result.mjs";
 import { parseScopeArgv } from "./typecheck/inspect-project.mjs";
 
 const ALLOWED_TOP_LEVEL_KEYS = new Set(["version", "typecheck", "expressions", "parameters"]);
-const ALLOWED_EXPRESSION_RULES = new Set([
-  "no-nested-ternary",
-  "harness/no-mixed-conditional",
-  "harness/no-conditional-object",
-]);
-const ALLOWED_EXPRESSION_MODES = new Set(["full-file", "changed-expression"]);
 
 function isPlainObject(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
@@ -71,39 +66,6 @@ function validateTypecheckPolicy(policy) {
       throw new HarnessError("INVALID_POLICY", "typecheck scope names must be non-empty and cannot be 'all'");
     }
     parseScopeArgv(argv);
-  }
-}
-
-function validateExpressionsPolicy(expressions, required) {
-  if (!Array.isArray(expressions)) {
-    throw new HarnessError("INVALID_POLICY", "policy.expressions must be an array");
-  }
-  if (required && expressions.length === 0) {
-    throw new HarnessError("INVALID_POLICY", "policy.expressions must be non-empty when expressions check is selected");
-  }
-  for (const entry of expressions) {
-    if (!isPlainObject(entry)) {
-      throw new HarnessError("INVALID_POLICY", "each expressions entry must be an object");
-    }
-    if (Object.keys(entry).some((key) => !["rule", "mode", "files", "ignores"].includes(key))) {
-      throw new HarnessError("INVALID_POLICY", "expressions entry contains unknown field");
-    }
-    if (
-      !Object.hasOwn(entry, "rule") ||
-      !Object.hasOwn(entry, "mode") ||
-      !Object.hasOwn(entry, "files") ||
-      !Object.hasOwn(entry, "ignores")
-    ) {
-      throw new HarnessError("INVALID_POLICY", "expressions entry missing required field");
-    }
-    if (typeof entry.rule !== "string" || !ALLOWED_EXPRESSION_RULES.has(entry.rule)) {
-      throw new HarnessError("INVALID_POLICY", `unsupported expression rule: ${String(entry.rule)}`);
-    }
-    if (typeof entry.mode !== "string" || !ALLOWED_EXPRESSION_MODES.has(entry.mode)) {
-      throw new HarnessError("INVALID_POLICY", `invalid expression mode: ${String(entry.mode)}`);
-    }
-    validateGlobArray(entry.files, "expressions.files", { allowEmpty: false });
-    validateGlobArray(entry.ignores, "expressions.ignores", { allowEmpty: true });
   }
 }
 
@@ -169,7 +131,10 @@ export async function readPolicy(ctx, policyPath, checks) {
       throw new HarnessError("INVALID_POLICY", "policy.expressions is required when expressions is selected");
     }
   } else {
-    validateExpressionsPolicy(policy.expressions, wantsExpressions);
+    resolveExpressionPlan(policy.expressions, {
+      required: wantsExpressions,
+      afterFiles: wantsExpressions ? ctx.afterFiles : null,
+    });
   }
 
   const wantsParameters = checks.includes("parameters");
