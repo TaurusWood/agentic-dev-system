@@ -1,67 +1,96 @@
 import path from "node:path";
-import { access, readFile } from "node:fs/promises";
+import { realpath } from "node:fs/promises";
+import { pathToFileURL } from "node:url";
 
 function inside(root, candidate) {
   const relative = path.relative(root, candidate);
   return relative === "" || (!relative.startsWith(`..${path.sep}`) && relative !== "..");
 }
 
-function configPath(root, value) {
+async function confined(root, candidate, label, required = false) {
+  const absolute = path.resolve(candidate);
+  if (!inside(root, absolute)) throw new Error(`${label} escapes the disposable root`);
+  try {
+    const resolved = await realpath(absolute);
+    if (!inside(root, resolved)) throw new Error(`${label} resolves outside the disposable root`);
+    return resolved;
+  } catch (error) {
+    if (error.code === "ENOENT" && !required) return absolute;
+    if (error.code === "ENOENT") throw new Error(`${label} does not exist`);
+    throw error;
+  }
+}
+
+function requestedConfig(root, value) {
   if (typeof value !== "string" || !value.endsWith(".json") || path.isAbsolute(value)) throw new Error("project config must be a relative JSON path");
-  const absolute = path.resolve(root, value);
-  if (!inside(root, absolute)) throw new Error("project config escapes the disposable root");
-  return absolute;
+  return path.resolve(root, value);
 }
 
 export function parseScopeArgv(argv) {
   if (!Array.isArray(argv) || argv.length === 0) throw new Error("scope argv must not be empty");
-  if (argv[0] === "-p" && argv.length === 2) return { mode: "project", config: argv[1] };
-  if (argv[0] === "-b" && (argv.length === 1 || argv.length === 2 || (argv.length === 3 && argv[2] === "--force"))) {
-    return { mode: "build", config: argv[1] === "--force" ? undefined : argv[1] };
-  }
+  if (argv[0] === "-p" && argv.length === 2 && typeof argv[1] === "string") return { config: argv[1] };
+  if (argv[0] === "-b" && (argv.length === 1 || (argv.length === 2 && (typeof argv[1] === "string" || argv[1] === "--force")) || (argv.length === 3 && typeof argv[1] === "string" && argv[2] === "--force"))) return { config: argv[1] === "--force" ? undefined : argv[1] };
   throw new Error("scope only supports -p <relative-json> or -b [relative-json] [--force]");
 }
 
-async function compiler(root) {
-  try {
-    return await import(pathToFileURL(path.join(root, "node_modules/typescript/lib/typescript.js")).href);
-  } catch (error) {
-    throw new Error(`cannot load consumer TypeScript: ${error.message}`);
+async function loadCompiler(root) {
+  const typescript = await confined(root, path.join(root, "node_modules/typescript"), "consumer TypeScript", true);
+  const manifest = await import(pathToFileURL(path.join(typescript, "package.json")).href, { with: { type: "json" } });
+  if (manifest.default.version !== "5.5.4") throw new Error(`consumer TypeScript must be 5.5.4, received ${manifest.default.version}`);
+  return import(pathToFileURL(path.join(typescript, "lib/typescript.js")).href);
+}
+
+function messages(ts, diagnostics) { return diagnostics.map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n")); }
+
+async function inspectPaths(root, options) {
+  for (const name of ["outDir", "declarationDir", "tsBuildInfoFile", "outFile", "rootDir", "baseUrl"]) {
+    if (typeof options[name] === "string") await confined(root, options[name], `${name} path`);
+  }
+  for (const typeRoot of options.typeRoots || []) if (typeof typeRoot === "string") await confined(root, typeRoot, "typeRoots path");
+  if (options.paths && typeof options.paths === "object") for (const values of Object.values(options.paths)) for (const value of values) {
+    if (typeof value !== "string") throw new Error("paths target must be a string");
+    await confined(root, path.resolve(options.baseUrl || root, value.replace(/\*.*$/, "") || "."), "paths alias");
   }
 }
 
-import { pathToFileURL } from "node:url";
-
-function diagnostics(ts, errors) {
-  return errors.map((error) => ts.flattenDiagnosticMessageText(error.messageText, "\n"));
-}
-
-function outputPaths(root, configFile, options) {
-  const configRoot = path.dirname(configFile);
-  for (const value of [options.outDir, options.declarationDir, options.tsBuildInfoFile]) {
-    if (typeof value === "string" && !inside(root, path.resolve(configRoot, value))) {
-      throw new Error(`compiler output escapes disposable root: ${value}`);
-    }
-  }
+function configHost(ts, configFiles) {
+  return {
+    useCaseSensitiveFileNames: ts.sys.useCaseSensitiveFileNames,
+    fileExists: ts.sys.fileExists,
+    readDirectory: ts.sys.readDirectory,
+    readFile(file) {
+      if (file.endsWith(".json")) configFiles.add(path.resolve(file));
+      return ts.sys.readFile(file);
+    },
+    onUnRecoverableConfigFileDiagnostic() {},
+  };
 }
 
 export async function inspectProject(root, argv) {
   const parsedArgv = parseScopeArgv(argv);
-  const ts = await compiler(root);
-  const config = configPath(root, parsedArgv.config || "tsconfig.json");
-  try { await access(config); } catch { throw new Error(`project config does not exist: ${parsedArgv.config || "tsconfig.json"}`); }
-  const read = ts.readConfigFile(config, ts.sys.readFile);
-  if (read.error) return { errors: diagnostics(ts, [read.error]) };
-  const parsed = ts.parseJsonConfigFileContent(read.config, ts.sys, path.dirname(config), undefined, config);
-  const errors = diagnostics(ts, parsed.errors || []);
-  if (errors.length) return { errors };
-  try { outputPaths(root, config, parsed.options); } catch (error) { return { errors: [error.message] }; }
-  if (Array.isArray(read.config.references)) {
-    for (const reference of read.config.references) {
-      if (typeof reference?.path !== "string") return { errors: ["invalid project reference"] };
-      const referencePath = path.resolve(path.dirname(config), reference.path);
-      try { await access(referencePath); } catch { return { errors: [`project reference does not exist: ${reference.path}`] }; }
+  const realRoot = await realpath(root);
+  const ts = await loadCompiler(realRoot);
+  const entry = await confined(realRoot, requestedConfig(realRoot, parsedArgv.config || "tsconfig.json"), "project config", true);
+  const visited = new Set(); const visiting = new Set(); const errors = [];
+  const visit = async (config) => {
+    if (visiting.has(config)) { errors.push(`configuration cycle: ${config}`); return; }
+    if (visited.has(config)) return;
+    visiting.add(config);
+    const configFiles = new Set([config]);
+    const read = ts.readConfigFile(config, ts.sys.readFile);
+    if (read.error) errors.push(...messages(ts, [read.error]));
+    else {
+      const parsed = ts.parseJsonConfigFileContent(read.config, configHost(ts, configFiles), path.dirname(config), undefined, config);
+      errors.push(...messages(ts, parsed.errors || []));
+      for (const file of configFiles) try { await confined(realRoot, file, "configuration file", true); } catch (error) { errors.push(error.message); }
+      try { await inspectPaths(realRoot, parsed.options); } catch (error) { errors.push(error.message); }
+      for (const source of parsed.fileNames || []) try { await confined(realRoot, source, "source file", true); } catch (error) { errors.push(error.message); }
+      for (const reference of parsed.projectReferences || []) {
+        try { await visit(await confined(realRoot, reference.path, "project reference", true)); } catch (error) { errors.push(error.message); }
+      }
     }
-  }
-  return { errors: [] };
+    visiting.delete(config); visited.add(config);
+  };
+  await visit(entry);
+  return { errors: [...new Set(errors)] };
 }

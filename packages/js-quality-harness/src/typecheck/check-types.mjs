@@ -12,7 +12,14 @@ function emptyResult(diagnostics = []) {
 
 function validPolicy(policy) {
   if (!policy || typeof policy !== "object" || !Number.isInteger(policy.timeoutMs) || policy.timeoutMs <= 0 || !policy.scopes || typeof policy.scopes !== "object" || Array.isArray(policy.scopes)) throw new Error("invalid typecheck policy");
+  if (Object.keys(policy).some((key) => !["baseline", "timeoutMs", "scopes"].includes(key))) throw new Error("invalid typecheck policy field");
   if (!(policy.baseline === null || typeof policy.baseline === "string")) throw new Error("baseline must be a relative path or null");
+  const entries = Object.entries(policy.scopes);
+  if (entries.length === 0) throw new Error("typecheck policy must declare at least one scope");
+  for (const [name, argv] of entries) {
+    if (!name || name === "all") throw new Error("scope names must be non-empty and cannot be all");
+    parseScopeArgv(argv);
+  }
 }
 
 function selectedScopes(policy, scopes) {
@@ -48,23 +55,32 @@ function signature(diagnostic) { return `${diagnostic.path}(line ${diagnostic.ra
 function compareDiagnostics(a, b) { return `${a.path}\0${a.range?.start.line || 0}\0${a.code}`.localeCompare(`${b.path}\0${b.range?.start.line || 0}\0${b.code}`); }
 
 export async function checkTypes(ctx, policy, requestedScopes) {
-  let scopes; let baseline;
-  try { validPolicy(policy); scopes = selectedScopes(policy, requestedScopes); baseline = await readBaseline(ctx.root, policy.baseline); }
-  catch (error) { return emptyResult([toolError(String(error.message).includes("update-baseline") ? "INVALID_ARGUMENT" : String(error.message).startsWith("invalid typecheck") || String(error.message).includes("scope") ? "INVALID_POLICY" : "BASELINE_ERROR", String(error.message))]); }
+  let scopes;
+  try { validPolicy(policy); scopes = selectedScopes(policy, requestedScopes); }
+  catch (error) { return emptyResult([toolError(String(error.message).includes("update-baseline") ? "INVALID_ARGUMENT" : String(error.message).startsWith("invalid typecheck") || String(error.message).includes("scope") || String(error.message).includes("policy") ? "INVALID_POLICY" : "BASELINE_ERROR", String(error.message))]); }
 
   const result = emptyResult(); const baselineHits = new Set();
+  const preflight = new Map();
+  for (const scope of scopes) {
+    try { preflight.set(scope, await inspectProject(ctx.root, policy.scopes[scope])); }
+    catch (error) { preflight.set(scope, { errors: [error.message] }); }
+  }
+  if ([...preflight.values()].some((inspection) => inspection.errors.length)) {
+    for (const scope of scopes) {
+      const inspection = preflight.get(scope);
+      if (inspection.errors.length) {
+        result.diagnostics.push(...inspection.errors.map((message) => toolError("CONFIG_ERROR", message, scope)));
+        result.scopes.push({ name: scope, outcome: "tool-error", baselineHits: [] });
+      }
+    }
+    result.outcome = resultOutcome(result.diagnostics);
+    return result;
+  }
+  let baseline;
+  try { baseline = await readBaseline(ctx.root, policy.baseline, ctx.readAfter); }
+  catch (error) { return emptyResult([toolError("BASELINE_ERROR", String(error.message))]); }
   for (const scope of scopes) {
     const argv = policy.scopes[scope];
-    let parsed;
-    try { parsed = parseScopeArgv(argv); } catch (error) {
-      result.diagnostics.push(toolError("INVALID_POLICY", error.message, scope)); result.scopes.push({ name: scope, outcome: "tool-error", baselineHits: [] }); continue;
-    }
-    let inspected;
-    try { inspected = await inspectProject(ctx.root, argv); } catch (error) { inspected = { errors: [error.message] }; }
-    if (inspected.errors.length) {
-      result.diagnostics.push(...inspected.errors.map((message) => toolError("CONFIG_ERROR", message, scope)));
-      result.scopes.push({ name: scope, outcome: "tool-error", baselineHits: [] }); continue;
-    }
     const execution = await runTsc(ctx.root, argv, policy.timeoutMs);
     result.executions.push({ scope, argv: execution.argv, status: execution.status, signal: execution.signal, error: execution.error, timedOut: execution.timedOut, stdout: execution.stdout, stderr: execution.stderr });
     let diagnostics;
