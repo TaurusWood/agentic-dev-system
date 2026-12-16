@@ -1,0 +1,150 @@
+# Phase 0A 执行任务包；冻结与运行证据随阶段记录。
+task: "T1"
+title: "类型检查库：配置预检、只读基线与失败分类"
+task_type: "feat"
+phase: "done"
+status: "done"
+repository:
+  full_name: "TaurusWood/agentic-dev-system"
+  branch: "codex/js-quality-harness-plan"
+base_revision: "3578988588f9ba12d8924080d0a6f6bf50fc6278"
+product_contract:
+  repository: "TaurusWood/agentic-dev-system"
+  path: "docs/plans/js-quality-harness-plan-v1.md"
+  revision: "7baff293939348fec26cf4074b56f612700f38ba"
+technical_contract:
+  repository: "TaurusWood/agentic-dev-system"
+  path: "docs/plans/js-quality-harness-phase0.md"
+  section: "4. T1"
+  revision: "7baff293939348fec26cf4074b56f612700f38ba"
+test_mode: "independent"
+test_rationale: "配置与进程失败误放行影响门禁可信性，独立验证配置错误、真实进程和只读基线。"
+test_contract:
+  revision: "3578988588f9ba12d8924080d0a6f6bf50fc6278"
+  paths:
+    - "packages/js-quality-harness/tests/typecheck.test.mjs"
+    - "packages/js-quality-harness/tests/fixtures/typecheck/**"
+  coverage:
+    - "T1-01: clean, baseline-only, and new TypeScript diagnostics with the CheckResult JSON envelope"
+    - "T1-02: configuration diagnostics precede baseline matching"
+    - "T1-03: real TypeScript subprocess configuration failure versus the narrow old string-only policy"
+    - "T1-04: baseline grammar, deduplication, and invalid baseline rejection"
+    - "T1-05: multi-scope result/execution preservation and aggregate failure"
+    - "T1-06: --update-baseline rejection with byte-preserving baseline"
+    - "T1-07: composite build only inside a disposable root"
+    - "T1-08: package-directory independence, space-containing project paths, and fixture compiler use"
+applicable_standards:
+  - "docs/standards/engineering-principles.md"
+  - "docs/standards/failure-semantics.md"
+approved_exceptions: []
+depends_on: []
+read_scope:
+  - "AGENTS.md"
+  - "docs/plans/js-quality-harness-plan-v1.md"
+  - "docs/plans/js-quality-harness-phase0.md"
+  - "skills/agentic-development/references/**"
+  - "packages/js-quality-harness/**"
+external_read_scope:
+  - repository: "REInventVenturesPteLtd/super-apps/fe/reio"
+    revision: "ef26d82f32a0acdba3fd5cd0afd7da1295c3587e"
+    paths:
+      - "scripts/tsc-gate.mjs"
+      - "scripts/tsc-gate.test.mjs"
+      - "scripts/tsc-error-baseline.txt"
+    purpose: "只读核对已锁定来源，不授予外仓写入权"
+write_scope:
+  - "packages/js-quality-harness/package.json"
+  - "packages/js-quality-harness/pnpm-lock.yaml"
+  - "packages/js-quality-harness/README.md"
+  - "packages/js-quality-harness/src/result.mjs"
+  - "packages/js-quality-harness/src/typecheck/**"
+  - "packages/js-quality-harness/tests/typecheck.test.mjs"
+  - "packages/js-quality-harness/tests/fixtures/typecheck/**"
+forbidden_scope:
+  - "skills/**"
+  - "prompts/**"
+  - "templates/**"
+  - "plugins/**"
+  - "docs/standards/**"
+change_impact: null
+validation:
+  - "node --test packages/js-quality-harness/tests/typecheck.test.mjs"
+  - "node --test packages/js-quality-harness/tests/*.test.mjs"
+  - "node scripts/check-protocol-drift.mjs"
+focused_acceptance:
+  - "覆盖实施规格 T1-01 至 T1-08"
+  - "记录命令、版本、结果与未覆盖项；命令不等于已执行"
+freeze_integrity:
+  result: "PASS"
+  checked_at_revision: "56d0b51e9dd8588816a1cb022270f855fae7191d"
+  notes:
+    - "PRODUCT / DESIGN FREEZE 已由用户确认交叉审计与执行授权后建立；下游阶段须独立检查冻结路径、基线和依赖。"
+stop_conditions:
+  - "合同 revision 为空、所需冻结未建立、依赖未完成或执行基线过期"
+  - "冻结完整性失败或需要超出可写范围"
+  - "需要修改基线或恢复 --update-baseline"
+  - "需要发布直接作用于用户工作区的独立 CLI"
+  - "实际 TS 版本或诊断输出不在已声明支持范围"
+handoff:
+  on_success: "进入新的独立 Module CR 上下文；审核完成才解锁后继任务"
+  on_freeze_break: "owning-stage"
+notes:
+  - "用户于 2026-12-11 授权 Phase 0A 执行及范围内本地基线/实施/冻结提交；不 push。"
+  - "validation 的 cwd 为本任务 repository 根；命令中无解释性后缀。"
+  - "独立 Test 只可写以下测试/fixture；Coding 有效范围由 write_scope 减去已冻结 test_contract.paths 得到，并在 handoff 明列，不默改冻结设计。"
+  - "本任务测试路径：packages/js-quality-harness/tests/typecheck.test.mjs，packages/js-quality-harness/tests/fixtures/typecheck/**"
+  - "external_read_scope 是仓库、版本和路径的显式只读来源；本地位置由执行环境绑定，不能把外仓路径当成本仓路径。"
+  - "新包在调查 SHA 不存在时，不以 import 缺失作为语义失败证据；Test 记录 NOT_APPLICABLE 理由或可运行的最小旧策略对照。"
+  - '包必须声明 private:true、type:module、packageManager:"pnpm@10.6.5"；T1 无工作区 CLI，只在 disposable fixture 编译。'
+test_evidence:
+  baseline_revision: "56d0b51e9dd8588816a1cb022270f855fae7191d"
+  baseline_result: "NOT_APPLICABLE"
+  expected_failure:
+    - "N/A: declared baseline has no packages/js-quality-harness implementation to import; import absence is not semantic RED evidence."
+  notes:
+    - "At the declared baseline, strict import of check-types.mjs exits non-zero because the package does not exist. This is NOT_APPLICABLE rather than semantic RED evidence; it is intentionally not represented as a green readiness test."
+    - "After Coding supplies package-local TypeScript 5.5.4, semantic cases copy it with dereference:true into each disposable consumer (never link a consumer node_modules). A separate temporary copy check verified the copied TS realpath is under the disposable root and its source launcher SHA-256 remains unchanged. T1-03 preserves the real TypeScript configuration API and replaces only the disposable tsc launcher for process failure classification; T2 owns offline-install coverage."
+    - "Executed old-policy evidence: in a temporary root, /Users/wuyukun/dev/reio/node_modules/typescript/bin/tsc (5.5.4) ran -p tsconfig.json --pretty false --locale en against a missing extends target; status was 2 with unpositioned TS5083 and TS18003, while the locked old string-only diagnostic regex yielded 0."
+
+test_review:
+  verdict: "PASS_WITH_NOTES"
+  reviewer: "coordinator, independent of Test author context"
+  reviewed_at_revision: "56d0b51e9dd8588816a1cb022270f855fae7191d"
+  notes:
+    - "Reviewed T1-01..08 behavior and JSON assertions, corrected contradictory clean fixture, removed missing-import green path, fixed config API and dereferenced compiler-copy isolation before freeze."
+    - "Source absent: target suite load failure is NOT_APPLICABLE, not semantic RED. Actual TS5.5.4 old-policy failure and TS18046 fixture output were verified independently of the future implementation."
+    - "Semantic suite must pass without skip after Coding; green technical checks do not establish consumer/CI acceptance."
+
+implementation_revision: "59fea7fc8807fdf2f354031c5e4b78d540c7d335"
+module_reviews:
+  - revision: "7ea8724e44bf342c0589a25f36e3f4f0f981d428"
+    verdict: "CHANGES_REQUIRED"
+    reviewer: "independent t1_cr context"
+    freeze_integrity: "PASS"
+    validation: "T1 8/8 and full package 8/8 tests pass; protocol drift passes. Passing tests do not cover the findings."
+    findings:
+      - "inspect-project.mjs:55/59: external extends and build references can return pass and compile outside disposable root; recursively validate actual configuration graph and output boundaries."
+      - "read-baseline.mjs:15/18: symlink baseline outside root can mask TS2322 as a baseline hit; reject escaped baseline input."
+      - "check-types.mjs:13: unselected empty scope argv and reserved all policy scope are accepted; validate the complete TypePolicy."
+    next_stage: "Coding correction then independent Module CR"
+  - revision: "5d23ac2837b32b8906e8514ee33b80f8f78aa908"
+    verdict: "CHANGES_REQUIRED"
+    reviewer: "independent T1 Module Reviewer (c42b7eaf)"
+    freeze_integrity: "PASS"
+    validation: "T1 8/8 and full package 8/8 tests pass; protocol drift passes. Temp-dir probes caught 4 defects."
+    findings:
+      - "inspect-project.mjs:10-28,51-60: dangling symlink in compiler output options (outFile/tsBuildInfoFile) bypasses confined() and allows tsc to write outside disposable root."
+      - "inspect-project.mjs:58: inspectPaths ignores options.pathsBasePath when baseUrl is omitted, causing false-positive CONFIG_ERROR on valid subdirectory tsconfig paths."
+      - "inspect-project.mjs:35-40 & check-types.mjs:13-23,58-60: parseScopeArgv allows ['-b','--force','--force'], unselected scopes omit config-path validation, and invalid policy/scopes map to BASELINE_ERROR instead of INVALID_POLICY/INVALID_ARGUMENT."
+      - "check-types.mjs:55: compareDiagnostics compares line numbers lexicographically and omits column numbers."
+    next_stage: "Coding correction then independent Module CR"
+  - revision: "59fea7fc8807fdf2f354031c5e4b78d540c7d335"
+    verdict: "PASS_WITH_NOTES"
+    reviewer: "independent T1 Module Reviewer Round 3 (28d3433b)"
+    freeze_integrity: "PASS"
+    validation: "T1 8/8, full package 8/8, protocol drift PASS; OS tmpdir probes verified all R2 fixes."
+    findings: []
+    notes:
+      - "Non-blocking: inspectProject does not inspect program.getOptionsDiagnostics() (option-combination diagnostics fail closed as OUTPUT_ERROR instead of CONFIG_ERROR)."
+      - "Non-blocking: early CONFIG_ERROR return keeps scope iteration order instead of compareDiagnostics sort."
+    next_stage: "Unlock T2"

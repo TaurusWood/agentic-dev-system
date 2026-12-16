@@ -1,0 +1,123 @@
+# Phase 0A 执行任务包；冻结与运行证据随阶段记录。
+task: "T4"
+title: "固定核心参数口径、函数配对与歧义判定"
+task_type: "feat"
+phase: "done"
+status: "done"
+repository:
+  full_name: "TaurusWood/agentic-dev-system"
+  branch: "codex/js-quality-harness-plan"
+base_revision: "542699848ca54fce65863fa789e706e25780066b"
+product_contract:
+  repository: "TaurusWood/agentic-dev-system"
+  path: "docs/plans/js-quality-harness-plan-v1.md"
+  revision: "7baff293939348fec26cf4074b56f612700f38ba"
+technical_contract:
+  repository: "TaurusWood/agentic-dev-system"
+  path: "docs/plans/js-quality-harness-phase0.md"
+  section: "7. T4"
+  revision: "7baff293939348fec26cf4074b56f612700f38ba"
+test_mode: "independent"
+test_rationale: "参数首次越线和不确定身份会导致误放行或追缴旧债；独立验证六个阈值场景及候选规则。"
+test_contract:
+  revision: "542699848ca54fce65863fa789e706e25780066b"
+  paths:
+    - "packages/js-quality-harness/tests/parameters.test.mjs"
+    - "packages/js-quality-harness/tests/fixtures/parameters/**"
+  coverage:
+    - "T4-01: limit=4 blocks newly added 5-param function (match='new', before=null, after=5, limit=4) as well as 4->5 and 5->6 expansions with RULE_VIOLATION / rule='max-params' / exit 1"
+    - "T4-02: 3->4, 5->5 (body edited), 6->5 (param removed), and untouched >4-param functions in both edited and untouched files all return pass / exit 0"
+    - "T4-03: adding a 5th tail parameter (4->5) while another function improves (6->4) still blocks the expanded function independently"
+    - "T4-04: git mv file renames, unique function rename+move, bidirectional position-swap line-number shift traps, and preceding insertions/deletions + deleted boundary comments shifting an unchanged 5-param callback"
+    - "T4-05: untouched duplicate 5-param callbacks excluded from ambiguity; delete-2 + add-5 returns violation / exit 1; delete-6 + add-ambiguous-5 returns INCOMPARABLE / exit 2 with metric.before=null, match='ambiguous', and candidate list; candidate set scoped to same AST node type"
+    - "T4-06: parity against ESLint 10.13.0 core max-params ({ max: 4, countThis: 'except-void' }) on FunctionDeclaration, FunctionExpression, ArrowFunctionExpression, TSDeclareFunction, TSFunctionType, this:void vs non-void, defaults/destructured/rest params; overloaded TSDeclareFunction declarations do not blindly unique-pair; inline eslint-disable ignored"
+    - "T4-07: rename+body-change falls back to candidate comparison; duplicate structure prevents hash borrowing and yields INCOMPARABLE with 2 candidates when ambiguous; cross-file move treated as new; INVALID_POLICY/exit 2, limit=0, zero matched files, ignored/deleted exclusion, SYNTAX_ERROR/exit 2, and partial staging"
+    - "T2-06: full 3-check combination (typecheck + expressions + parameters) sharing snapshot, single dependency install and cleanup, shared targetIdentity/policyHash, check ordering, filesExamined, and combined outcomes including INCOMPARABLE -> exit 2"
+applicable_standards:
+  - "docs/standards/engineering-principles.md"
+  - "docs/standards/failure-semantics.md"
+approved_exceptions: []
+depends_on:
+  - "T3"
+read_scope:
+  - "AGENTS.md"
+  - "docs/plans/js-quality-harness-plan-v1.md"
+  - "docs/plans/js-quality-harness-phase0.md"
+  - "skills/agentic-development/references/**"
+  - "packages/js-quality-harness/**"
+external_read_scope:
+  - repository: "REInventVenturesPteLtd/super-apps/fe/reio"
+    revision: "ef26d82f32a0acdba3fd5cd0afd7da1295c3587e"
+    paths:
+      - "eslint.config.mjs"
+    purpose: "只读核对已锁定来源，不授予外仓写入权"
+write_scope:
+  - "packages/js-quality-harness/README.md"
+  - "packages/js-quality-harness/src/parameters/**"
+  - "packages/js-quality-harness/src/syntax/**"
+  - "packages/js-quality-harness/src/read-policy.mjs"
+  - "packages/js-quality-harness/src/run-checks.mjs"
+  - "packages/js-quality-harness/tests/parameters.test.mjs"
+  - "packages/js-quality-harness/tests/fixtures/parameters/**"
+forbidden_scope:
+  - "skills/**"
+  - "prompts/**"
+  - "templates/**"
+  - "plugins/**"
+  - "docs/standards/**"
+change_impact: null
+validation:
+  - "node --test packages/js-quality-harness/tests/parameters.test.mjs"
+  - "node --test packages/js-quality-harness/tests/*.test.mjs"
+  - "node scripts/check-protocol-drift.mjs"
+focused_acceptance:
+  - "补齐实施规格 T2-06 的 typecheck + expressions + parameters 真实组合回归"
+  - "覆盖实施规格 T4-01 至 T4-07"
+  - "记录命令、版本、结果与未覆盖项；命令不等于已执行"
+freeze_integrity:
+  result: "PASS"
+  checked_at_revision: "542699848ca54fce65863fa789e706e25780066b"
+  notes:
+    - "PRODUCT / DESIGN FREEZE (7baff293), T1-T3 TEST FREEZES (35789885, ca8eb6a0, 0bbc6b4f), T3 done (88af6dea), and T4 TEST FREEZE (54269984) verified."
+stop_conditions:
+  - "合同 revision 为空、所需冻结未建立、依赖未完成或执行基线过期"
+  - "冻结完整性失败或需要超出可写范围"
+  - "需要改用另一套 max-params 口径或实现其他指标"
+  - "需要跨任意文件搜索旧债配对"
+  - "频繁歧义使真实试点无法使用，需调整已批准支持边界"
+handoff:
+  on_success: "进入新的独立 Module CR 上下文；审核完成才解锁后继任务"
+  on_freeze_break: "owning-stage"
+notes:
+  - "用户于 2026-12-11 授权 Phase 0A 执行及范围内本地基线/实施/冻结提交；不 push。"
+  - "validation 的 cwd 为本任务 repository 根；命令中无解释性后缀。"
+  - "独立 Test 只可写以下测试/fixture；Coding 有效范围由 write_scope 减去已冻结 test_contract.paths 得到，并在 handoff 明列，不默改冻结设计。"
+  - "本任务测试路径：packages/js-quality-harness/tests/parameters.test.mjs，packages/js-quality-harness/tests/fixtures/parameters/**"
+  - "external_read_scope 是仓库、版本和路径的显式只读来源；本地位置由执行环境绑定，不能把外仓路径当成本仓路径。"
+  - "新包在调查 SHA 不存在时，不以 import 缺失作为语义失败证据；Test 记录 NOT_APPLICABLE 理由或可运行的最小旧策略对照。"
+  - "复用/扩展 syntax 辅助时保留 T3 的冻结行为；不改 package exports，不另开读取 Git 的入口。"
+test_evidence:
+  baseline_revision: "88af6dea3ff0a8b114931a6d7e22daa78d2f4fbc"
+  baseline_result: "RED"
+  expected_failure:
+    - "All 8 tests in packages/js-quality-harness/tests/parameters.test.mjs fail semantically at 88af6dea with UNSUPPORTED_CHECK / tool-error / exit 2 because parameters is not yet implemented."
+  notes:
+    - "node --test packages/js-quality-harness/tests/parameters.test.mjs -> 8 run, 0 pass, 8 fail, 0 skipped (all fail at UNSUPPORTED_CHECK)."
+    - "ESLint 10.13.0 core max-params oracle on parity-cases.ts produced 11 expected violations prior to harness call."
+test_review:
+  verdict: "PASS"
+  reviewer: "coordinator, independent of T4 Test Author context"
+  reviewed_at_revision: "542699848ca54fce65863fa789e706e25780066b"
+  notes:
+    - "Reviewed T4-01..T4-07 and T2-06 3-check coverage, MetricDetail schema assertions, ESLint oracle alignment, overload ambiguity, and duplicate-structure boundaries."
+implementation_revision: "11ec2434c6541025d5987401f9ea3bf4e4a2d113"
+module_reviews:
+  - revision: "11ec2434c6541025d5987401f9ea3bf4e4a2d113"
+    verdict: "PASS"
+    reviewer: "independent T4 Module Reviewer (b8c7352d)"
+    freeze_integrity: "PASS"
+    validation: "T4 8/8, full package 30/30, and protocol drift PASS; tmpdir parity/touch/scoping probes verified."
+    findings: []
+    notes:
+      - "Non-blocking: before parse failure falls back to empty beforeFunctions (consistent with T3)."
+    next_stage: "Unlock T5 prerequisite verification"

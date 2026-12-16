@@ -1,0 +1,37 @@
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { checkExpressions } from "./expressions/check-expressions.mjs";
+import { checkParameters } from "./parameters/check-parameters.mjs";
+import { HarnessError, toolError } from "./result.mjs";
+import { buildRunReport, readToolMetadata, runWithSnapshotSession } from "./snapshot/session.mjs";
+import { checkTypes } from "./typecheck/check-types.mjs";
+
+const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+
+async function resolveRunner(checkId) {
+  if (checkId === "typecheck") {
+    return (ctx, policy, scopes) => checkTypes(ctx, policy.typecheck, scopes);
+  }
+  if (checkId === "expressions") {
+    return (ctx, policy) => checkExpressions(ctx, policy.expressions);
+  }
+  if (checkId === "parameters") {
+    return (ctx, policy) => checkParameters(ctx, policy.parameters);
+  }
+  throw new HarnessError("INVALID_ARGUMENT", `unknown check: ${String(checkId)}`);
+}
+
+export async function runChecks(options) {
+  try {
+    return await runWithSnapshotSession(options, { packageRoot, resolveRunner });
+  } catch (error) {
+    const tool = await readToolMetadata(packageRoot).catch(() => null);
+    const code = error instanceof HarnessError && error.code ? error.code : "UNEXPECTED_ERROR";
+    return buildRunReport({
+      diagnostics: [toolError(code, String(error?.message || error))],
+      snapshot: null,
+      tool,
+      checks: [],
+    });
+  }
+}

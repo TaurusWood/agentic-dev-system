@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "typecheck": {
+    "baseline": null,
+    "timeoutMs": 60000,
+    "scopes": {
+      "app": ["-p", "tsconfig.app.json"],
+      "test": ["-p", "tsconfig.test.json"]
+    }
+  },
+  "expressions": [],
+  "parameters": null
+}

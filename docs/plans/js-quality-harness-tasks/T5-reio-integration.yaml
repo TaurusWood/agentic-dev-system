@@ -1,0 +1,145 @@
+# Phase 0A 执行任务包；冻结与运行证据随阶段记录。
+task: "T5"
+title: "REIO 薄适配、规则去重与固定源码接入"
+task_type: "fix"
+phase: "implementation"
+status: "planned"
+repository:
+  full_name: "REInventVenturesPteLtd/super-apps/fe/reio"
+  branch: "feat/fm/PR-1751"
+base_revision: "ef26d82f32a0acdba3fd5cd0afd7da1295c3587e"
+product_contract:
+  repository: "TaurusWood/agentic-dev-system"
+  path: "docs/plans/js-quality-harness-plan-v1.md"
+  revision: "7baff293939348fec26cf4074b56f612700f38ba"
+technical_contract:
+  repository: "TaurusWood/agentic-dev-system"
+  path: "docs/plans/js-quality-harness-phase0.md"
+  section: "8. T5"
+  revision: "7baff293939348fec26cf4074b56f612700f38ba"
+test_mode: "inline"
+test_rationale: "复用 T1–T4 独立验证的执行器，只新增参数映射、规则范围迁移和实际入口回归。"
+test_contract: null
+applicable_standards:
+  - "AGENTS.md"
+  - "docs/standards/coding-standards.md"
+approved_exceptions: []
+depends_on:
+  - "T1"
+  - "T2"
+  - "T3"
+  - "T4"
+read_scope:
+  - "AGENTS.md"
+  - "scripts/tsc-gate*"
+  - "scripts/lint/**"
+  - "eslint.config.mjs"
+  - ".dependency-cruiser.cjs"
+  - "package.json"
+  - "pnpm-lock.yaml"
+  - "tsconfig*.json"
+  - ".husky/pre-commit"
+  - ".gitlab-ci.yml"
+external_read_scope:
+  - repository: "TaurusWood/agentic-dev-system"
+    revision: "471083c1b808463523ac9c70630d8ea66aa62d94"
+    paths:
+      - "docs/plans/js-quality-harness-plan-v1.md"
+      - "docs/plans/js-quality-harness-phase0.md"
+      - "packages/js-quality-harness/**"
+    purpose: "已写入 T1–T4 审核完成后的工具与合同 revision；执行前须分别预检两仓"
+write_scope:
+  - "scripts/quality-gate.mjs"
+  - "scripts/quality-gate.test.mjs"
+  - "scripts/quality-policy.json"
+  - "scripts/tsc-gate.mjs"
+  - "scripts/tsc-gate.test.mjs"
+  - "scripts/lint/config.test.mjs"
+  - "eslint.config.mjs"
+  - "package.json"
+  - ".husky/pre-commit"
+  - ".gitlab-ci.yml"
+forbidden_scope:
+  - "src/**"
+  - "packages/flexi-api/**"
+  - "scripts/lint/structure.mjs"
+  - "scripts/tsc-error-baseline.txt"
+  - "pnpm-lock.yaml"
+  - "docs/**"
+change_impact:
+  affected_modules:
+    - "REIO 新门禁薄适配与四条规则的范围迁移"
+  preserved_invariants:
+    - "其他既有检查保持原流程"
+    - "用户已有改动及暂存状态"
+    - "类型基线文件只读"
+  boundary_risks:
+    - "重复/漏接四条规则"
+    - "错误映射 target/base"
+    - "未核实的 CI 环境"
+validation:
+  - "node --test scripts/tsc-gate.test.mjs scripts/lint/*.test.mjs scripts/quality-gate.test.mjs"
+  - "pnpm lint"
+  - "pnpm typecheck:gate"
+focused_acceptance:
+  - "覆盖实施规格 T5-01 至 T5-06"
+  - "记录命令、版本、结果与未覆盖项；命令不等于已执行"
+freeze_integrity:
+  result: "PASS"
+  checked_at_revision: "471083c1b808463523ac9c70630d8ea66aa62d94"
+  notes:
+    - "PRODUCT / DESIGN FREEZE (7baff293) and T1–T4 completion (96570048, c208014a, 88af6dea, 471083c1) verified; T5 remains blocked on REIO frozen dependencies and CI template/runner prerequisites."
+stop_conditions:
+  - "合同 revision 为空、所需冻结未建立、依赖未完成或执行基线过期"
+  - "冻结完整性失败或需要超出可写范围"
+  - "需要在 REIO 复制快照、隔离依赖或聚合算法"
+  - "工具固定 commit、锁文件安装、离线缓存或实际 CI 入口未核实"
+  - "需要改共享 CI 仓、远端权限、业务代码、基线或 REIO lockfile"
+  - "需要把既有其他 ESLint/结构/依赖命令纳入新快照保证"
+handoff:
+  on_success: "进入新的独立 Module CR 上下文；审核完成才解锁后继任务"
+  on_freeze_break: "owning-stage"
+notes:
+  - "用户于 2026-12-11 授权 Phase 0A 执行及范围内本地基线/实施/冻结提交；不 push。"
+  - "validation 的 cwd 为本任务 repository 根；命令中无解释性后缀。"
+  - "固定源码接入，不构建 tgz；现有其余 ESLint、lint:deps、lint:structure 不纳入新执行器。"
+  - "本任务测试路径：scripts/quality-gate.test.mjs，scripts/tsc-gate.test.mjs，scripts/lint/config.test.mjs"
+  - "external_read_scope 是仓库、版本和路径的显式只读来源；本地位置由执行环境绑定，不能把外仓路径当成本仓路径。"
+  - "同一安装准备可填充 pnpm store；正式检查必须 offline。真实 CI 未验证时，不标完成；保留 .gitlab-ci.yml 已有 reio-fe-v1.2。"
+
+prerequisite_evidence:
+  checked_on: "2026-12-11"
+  result: "BLOCKED"
+  execution_started: false
+  reviewed_tool_revision: "471083c1b808463523ac9c70630d8ea66aa62d94"
+  reviewed_package_source_revision: "11ec2434c6541025d5987401f9ea3bf4e4a2d113"
+  reio_checkout: "/Users/wuyukun/dev/reio"
+  reio_revision: "ef26d82f32a0acdba3fd5cd0afd7da1295c3587e"
+  reio_branch: "feat/fm/PR-1751"
+  existing_tests:
+    command: "node --test scripts/tsc-gate.test.mjs scripts/lint/*.test.mjs"
+    total: 38
+    passed: 10
+    failed: 28
+    first_blocker: "ESLint config tests cannot resolve eslint-plugin-sonarjs; manifest/lock declare 4.2.3 but installed package is missing. Restore frozen installation before determining remaining failures."
+  installed_versions:
+    node: "24.19.0"
+    pnpm: "10.6.5"
+    typescript: "5.5.4"
+    eslint: "10.13.0"
+    typescript_eslint: "8.71.2"
+  ci_template:
+    repository: "REInventVenturesPteLtd/super-apps/reio-cicd-manager"
+    revision: "291f87e7d9db5a367a59d37cc6391a5e6b66540c"
+    ref: "reio-fe-v1.2"
+    path: "fe-templates/reio-portal-v2/.gitlab-ci.yml"
+    node: "22"
+    pnpm: "10.6.5"
+    runner_tag: "proptech-build-hive"
+    observed_entry: "frozen install and build:$BUILD_MODE; no harness checkout, pinned tool verification, merge-base calculation or quality-gate invocation"
+  unverified:
+    - "Immutable installation of reviewed T1-T4 tool (471083c1) in target CI/runner environment"
+    - "Complete REIO frozen dependencies and offline store readiness"
+    - "Runner access to fixed tool source and required quality-gate wiring"
+    - "Actual CI job URL/logs, target/base, cold/hot timing"
+  protected_changes: "REIO .gitlab-ci.yml ref reio-fe-v1.0 -> reio-fe-v1.2 and five docs files preserved; no REIO writes, installation or pipeline trigger performed."

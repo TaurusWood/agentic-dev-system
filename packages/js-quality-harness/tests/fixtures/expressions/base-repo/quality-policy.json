@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "typecheck": null,
+  "expressions": [
+    {
+      "rule": "no-nested-ternary",
+      "mode": "changed-expression",
+      "files": ["src/**/*.{js,jsx,mjs,cjs,ts,tsx}"],
+      "ignores": []
+    },
+    {
+      "rule": "harness/no-mixed-conditional",
+      "mode": "changed-expression",
+      "files": ["src/**/*.{js,jsx,mjs,cjs,ts,tsx}"],
+      "ignores": []
+    },
+    {
+      "rule": "harness/no-conditional-object",
+      "mode": "changed-expression",
+      "files": ["src/**/*.{js,jsx,mjs,cjs,ts,tsx}"],
+      "ignores": []
+    }
+  ],
+  "parameters": null
+}
