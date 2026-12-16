@@ -42,6 +42,12 @@ Validation questions:
 - Do standardized prompts improve high-frequency execution compared with ad-hoc natural-language commands?
 - Which prompt fields repeatedly prove useful or unnecessary?
 
+## Proposed — optional JS/TS quality tooling
+
+The [JS/TS quality roadmap](plans/js-quality-harness-plan-v1.md) and [Phase 0A execution specification](plans/js-quality-harness-phase0.md) are pending execution cross-review. They propose a local, private tooling package developed here and calibrated against REIO; no package or gate has been implemented in this batch.
+
+The five initial task packets cover compiler/configuration failure handling, one snapshot execution session, expression ranges, parameter metrics, and thin consumer integration. The first iteration runs from a pinned source revision and a package-local lockfile; it does not build a distribution service or absorb REIO's remaining lint/dependency/structure tools. JS/TS tools remain optional; the language-independent runtime protocol is unchanged. Candidate rules, code indexing, and later protocol changes require their own evidence and scoped tasks.
+
 ## Near term — improve from evidence
 
 Based on real-project runs:
