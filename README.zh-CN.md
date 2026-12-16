@@ -11,8 +11,9 @@
 | 新功能、Bug 修复、保持行为不变的重构，以及跨 Agent / 会话继续开发 | [`agentic-development`](skills/agentic-development/SKILL.md) · Agent Skill | 基于项目事实分流任务、约束职责和改动范围、按风险验证、独立 CR、冻结与交接 |
 | 开发前设计或改进**后台管理系统**的交互 | [`admin-ux-design`](skills/admin-ux-design/SKILL.md) · Agent Skill | 复用成熟交互模式，制作隔离的可操作原型，沉淀简短且经过确认的交互合同 |
 | 在 ChatGPT 中讨论产品或技术决策，判断是否继续讨论、切换对话或交给本地 Agent | [Discussion](plugins/discussion/plugin.json) · **ChatGPT 插件** | 讨论连续性、路径判断、新对话上下文与本地任务交接 |
+| 在单次不可变 Git 快照上执行 fail-closed 的 TS、表达式与 `max-params` 检查 | [`js-quality-harness`](packages/js-quality-harness/README.md) · **仓内工具包** | `worktree`/`index`/`commit` 单次捕获、隔离离线安装与 JSON v1 报告 |
 
-两项 **Agent Skill 可独立安装**，无需同时使用。Discussion 是单独的 ChatGPT 插件包，**不能通过 `npx skills add` 安装**；具体行为参见[讨论协议](docs/web-chat/discussion-protocol.md)。
+两项 **Agent Skill 可独立安装**，无需同时使用。Discussion 是单独的 ChatGPT 插件包，`js-quality-harness` 是仓内工具包，两者**均不通过 `npx skills add` 安装**；参见[讨论协议](docs/web-chat/discussion-protocol.md)与 [JS/TS Quality Harness 使用指南](docs/guides/js-quality-harness.zh-CN.md)。
 
 ## 安装
 
@@ -58,6 +59,7 @@ refactor: 分离规则适用性判断与影响计划，不改变已有行为。
 - **软件开发：** [中文使用手册](docs/guides/usage.zh-CN.md) · [English guide](docs/guides/usage.en.md) · [运行时工作流规范](skills/agentic-development/references/workflow.md)
 - **后台 UX：** [中文使用指南](docs/guides/admin-ux-design.zh-CN.md) · [Skill 规则及引用](skills/admin-ux-design/SKILL.md)
 - **Discussion：** [插件包](plugins/discussion/plugin.json) · [讨论协议](docs/web-chat/discussion-protocol.md)
+- **JS/TS 质量工具：** [中文指南](docs/guides/js-quality-harness.zh-CN.md) · [English guide](docs/guides/js-quality-harness.en.md) · [包 README](packages/js-quality-harness/README.md) · [Phase 0A 实施规格](docs/plans/js-quality-harness-phase0.md)
 - **工程与贡献：** [工程规范](docs/standards/README.md) · [仓库协作说明](AGENTS.md)
 
 各 Skill 及其 references 保持各自领域的权威规则。README 只负责**能力导航与快速上手**，不复制另一份流程或交互规范。
