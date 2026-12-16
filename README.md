@@ -11,8 +11,9 @@ A small set of **independent capabilities** for working with AI on software proj
 | Build a feature, fix a bug, refactor safely, or continue work across agents | [`agentic-development`](skills/agentic-development/SKILL.md) · Agent Skill | Repository-grounded task routing, scoped contracts, risk-based verification, independent review, and handoffs |
 | Design or improve an **admin/back-office** workflow before coding | [`admin-ux-design`](skills/admin-ux-design/SKILL.md) · Agent Skill | Reusable interaction patterns, an isolated interactive prototype, and a concise approved interaction contract |
 | Explore product/technical decisions in ChatGPT and decide when to hand off | [Discussion](plugins/discussion/plugin.json) · **ChatGPT plugin** | Discussion continuity, route judgment, new-chat context, and local-agent handoff |
+| Run fail-closed TS, expression, and `max-params` checks on a single Git snapshot | [`js-quality-harness`](packages/js-quality-harness/README.md) · **Workspace package** | Immutable `worktree`/`index`/`commit` capture, isolated offline pnpm install, JSON v1 reporting |
 
-The two **Agent Skills are independently installable**. Discussion is a separate ChatGPT plugin package, **not** a Skill installed with `npx skills add`; see its [protocol](docs/web-chat/discussion-protocol.md).
+The two **Agent Skills are independently installable**. Discussion is a separate ChatGPT plugin package and `js-quality-harness` is a local workspace package — **neither** is installed with `npx skills add`; see [Discussion protocol](docs/web-chat/discussion-protocol.md) and the [JS/TS Quality Harness guide](docs/guides/js-quality-harness.en.md).
 
 ## Install
 
@@ -58,6 +59,7 @@ When used together, `admin-ux-design` informs the **existing Product/PRD work** 
 - **Development:** [English guide](docs/guides/usage.en.md) · [中文指南](docs/guides/usage.zh-CN.md) · [canonical workflow](skills/agentic-development/references/workflow.md)
 - **Admin interaction design:** [中文使用指南](docs/guides/admin-ux-design.zh-CN.md) · [Skill rules and references](skills/admin-ux-design/SKILL.md)
 - **Discussion:** [Plugin package](plugins/discussion/plugin.json) · [canonical discussion protocol](docs/web-chat/discussion-protocol.md)
+- **JS/TS quality harness:** [English guide](docs/guides/js-quality-harness.en.md) · [中文指南](docs/guides/js-quality-harness.zh-CN.md) · [Package README](packages/js-quality-harness/README.md) · [Phase 0A spec](docs/plans/js-quality-harness-phase0.md)
 - **Engineering / contributors:** [Engineering standards](docs/standards/README.md) · [Repository instructions](AGENTS.md)
 
 The Skills and their references own their respective rules. The README is a **capability index**, not another copy of the workflow or UX contracts.
