@@ -11,9 +11,9 @@
 | 新功能、Bug 修复、保持行为不变的重构，以及跨 Agent / 会话继续开发 | [`agentic-development`](skills/agentic-development/SKILL.md) · Agent Skill | 基于项目事实分流任务、约束职责和改动范围、按风险验证、独立 CR、冻结与交接 |
 | 开发前设计或改进**后台管理系统**的交互 | [`admin-ux-design`](skills/admin-ux-design/SKILL.md) · Agent Skill | 复用成熟交互模式，制作隔离的可操作原型，沉淀简短且经过确认的交互合同 |
 | 在 ChatGPT 中讨论产品或技术决策，判断是否继续讨论、切换对话或交给本地 Agent | [Discussion](plugins/discussion/plugin.json) · **ChatGPT 插件** | 讨论连续性、路径判断、新对话上下文与本地任务交接 |
-| 在单次不可变 Git 快照上执行 fail-closed 的 TS、表达式与 `max-params` 检查 | [`js-quality-harness`](packages/js-quality-harness/README.md) · **仓内工具包** | `worktree`/`index`/`commit` 单次捕获、隔离离线安装与 JSON v1 报告 |
+| 在单次不可变 Git 快照上执行 fail-closed 的 TS、表达式与 `max-params` 检查 | [`js-quality-harness`](skills/js-quality-harness/SKILL.md) · Agent Skill + [仓内包](packages/js-quality-harness/README.md) | `worktree`/`index`/`commit` 单次捕获、隔离离线安装与 JSON v1 报告 |
 
-两项 **Agent Skill 可独立安装**，无需同时使用。Discussion 是单独的 ChatGPT 插件包，`js-quality-harness` 是仓内工具包，两者**均不通过 `npx skills add` 安装**；参见[讨论协议](docs/web-chat/discussion-protocol.md)与 [JS/TS Quality Harness 使用指南](docs/guides/js-quality-harness.zh-CN.md)。
+各 **Agent Skill 可独立安装**，无需同时使用（`js-quality-harness` 运行时还需指向本地 [`packages/js-quality-harness`](packages/js-quality-harness/README.md) 检出路径）。Discussion 是单独的 ChatGPT 插件包，**不能通过 `npx skills add` 安装**；具体行为参见[讨论协议](docs/web-chat/discussion-protocol.md)。
 
 ## 安装
 
@@ -23,11 +23,12 @@
 npx skills add TaurusWood/agentic-dev-system
 ```
 
-或直接为 Codex 全局安装指定 Skill（需要两项就分别执行）：
+或直接为 Codex 全局安装指定 Skill（按需执行对应命令）：
 
 ```bash
 npx skills add TaurusWood/agentic-dev-system -s agentic-development -g -a codex -y
 npx skills add TaurusWood/agentic-dev-system -s admin-ux-design -g -a codex -y
+npx skills add TaurusWood/agentic-dev-system -s js-quality-harness -g -a codex -y
 ```
 
 `-g` 表示当前用户跨项目全局安装；省略则为项目级安装。`-a codex` 指定 Codex，`-y` 跳过确认；其他受支持的 Agent 可通过 CLI 选择。
