@@ -13,7 +13,6 @@ const VALUE_FLAGS = new Set([
   "--policy",
   "--checks",
   "--scopes",
-  "--prepare-dependencies",
   "--format",
 ]);
 
@@ -61,7 +60,7 @@ function parseCliArgs(argv) {
     parsed.set(flag, value);
   }
 
-  for (const required of ["--repo", "--target", "--policy", "--checks", "--prepare-dependencies"]) {
+  for (const required of ["--repo", "--target", "--policy", "--checks"]) {
     if (!parsed.has(required)) {
       throw new HarnessError("INVALID_ARGUMENT", `missing required flag: ${required}`);
     }
@@ -78,7 +77,6 @@ function parseCliArgs(argv) {
     policyPath: parsed.get("--policy"),
     checks: splitCommaList(parsed.get("--checks"), "--checks"),
     scopes: parsed.has("--scopes") ? splitCommaList(parsed.get("--scopes"), "--scopes") : ["all"],
-    prepareDependencies: parsed.get("--prepare-dependencies"),
   };
   if (parsed.has("--base")) {
     options.base = parsed.get("--base");

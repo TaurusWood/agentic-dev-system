@@ -677,11 +677,30 @@ export async function captureSnapshot({ repoRoot, target, base }) {
   const afterTree = await enumerateTarget();
   const targetIdentity = computeTargetIdentity(afterTree.files);
 
-  const disposableRoot = await mkdtemp(path.join(tmpdir(), "js-quality-harness-"));
+  const sessionDir = await mkdtemp(path.join(tmpdir(), "js-quality-harness-"));
   let cleaned = false;
   try {
-    const changes = await computeChanges(disposableRoot, beforeTree, afterTree);
-    await writeTreeEntries(disposableRoot, afterTree.treeMap.entries());
+    const changes = await computeChanges(sessionDir, beforeTree, afterTree);
+
+    const assertWorktreeMatchesTarget = async () => {
+      if (mode === "worktree") return;
+      try {
+        const currentWorktree = await captureWorktreeTree(realRepoRoot);
+        const worktreeIdentity = computeTargetIdentity(currentWorktree.files);
+        if (worktreeIdentity !== targetIdentity) {
+          throw new HarnessError(
+            "WORKTREE_MISMATCH",
+            `working tree does not match target '${mode}'; typecheck requires a matching working tree`
+          );
+        }
+      } catch (error) {
+        if (error instanceof HarnessError && error.code === "WORKTREE_MISMATCH") throw error;
+        throw new HarnessError(
+          "WORKTREE_MISMATCH",
+          `working tree cannot be verified against target '${mode}': ${error.message}`
+        );
+      }
+    };
 
     const recheck = async () => {
       try {
@@ -705,10 +724,10 @@ export async function captureSnapshot({ repoRoot, target, base }) {
     const cleanup = async () => {
       if (cleaned) return;
       try {
-        await rm(disposableRoot, { recursive: true, force: true });
+        await rm(sessionDir, { recursive: true, force: true });
         cleaned = true;
       } catch (error) {
-        throw new HarnessError("CLEANUP_FAILED", `failed to remove disposable root ${disposableRoot}: ${error.message}`);
+        throw new HarnessError("CLEANUP_FAILED", `failed to remove disposable root ${sessionDir}: ${error.message}`);
       }
     };
 
@@ -720,13 +739,15 @@ export async function captureSnapshot({ repoRoot, target, base }) {
       changes,
       baseRevision,
       targetIdentity,
-      root: disposableRoot,
+      repoRoot: realRepoRoot,
+      root: sessionDir,
       policyHash: null,
+      assertWorktreeMatchesTarget,
       recheck,
       cleanup,
     };
   } catch (error) {
-    await rm(disposableRoot, { recursive: true, force: true }).catch(() => {});
+    await rm(sessionDir, { recursive: true, force: true }).catch(() => {});
     throw error;
   }
 }

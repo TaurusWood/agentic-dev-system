@@ -197,14 +197,19 @@ export async function checkTypes(ctx, policy, requestedScopes) {
   const result = emptyResult(); const baselineHits = new Set();
   const preflight = new Map();
   for (const scope of scopes) {
-    try { preflight.set(scope, await inspectProject(ctx.root, policy.scopes[scope])); }
-    catch (error) { preflight.set(scope, { errors: [error.message] }); }
+    try {
+      const inspection = await inspectProject(ctx.root, policy.scopes[scope]);
+      preflight.set(scope, { errors: inspection.errors, code: "CONFIG_ERROR", tscBin: inspection.tscBin ?? null });
+    } catch (error) {
+      const code = error instanceof HarnessError && error.code ? error.code : "CONFIG_ERROR";
+      preflight.set(scope, { errors: [error.message], code, tscBin: null });
+    }
   }
   if ([...preflight.values()].some((inspection) => inspection.errors.length)) {
     for (const scope of scopes) {
       const inspection = preflight.get(scope);
       if (inspection.errors.length) {
-        result.diagnostics.push(...inspection.errors.map((message) => toolError("CONFIG_ERROR", message, scope)));
+        result.diagnostics.push(...inspection.errors.map((message) => toolError(inspection.code || "CONFIG_ERROR", message, scope)));
         result.scopes.push({ name: scope, outcome: "tool-error", baselineHits: [] });
       }
     }
@@ -216,7 +221,7 @@ export async function checkTypes(ctx, policy, requestedScopes) {
   catch (error) { return emptyResult([toolError("BASELINE_ERROR", String(error.message))]); }
   for (const scope of scopes) {
     const argv = policy.scopes[scope];
-    const execution = await runTsc(ctx.root, argv, policy.timeoutMs);
+    const execution = await runTsc(ctx.root, argv, policy.timeoutMs, preflight.get(scope)?.tscBin);
     result.executions.push({ scope, argv: execution.argv, status: execution.status, signal: execution.signal, error: execution.error, timedOut: execution.timedOut, stdout: execution.stdout, stderr: execution.stderr });
     if (execution.overflow) {
       result.diagnostics.push(toolError("OUTPUT_ERROR", "TypeScript process output exceeded limit", scope));

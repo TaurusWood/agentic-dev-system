@@ -1,5 +1,5 @@
 import path from "node:path";
-import { lstat, readlink, realpath } from "node:fs/promises";
+import { lstat, readFile, readlink, realpath, stat } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { HarnessError } from "../result.mjs";
 
@@ -128,6 +128,9 @@ export function parseScopeArgv(argv) {
     if (argv.length === 2) {
       return { config: validateConfigPath(argv[1]) };
     }
+    if (argv.length === 3 && argv[2] === "--noEmit") {
+      return { config: validateConfigPath(argv[1]) };
+    }
   } else if (argv[0] === "-b") {
     if (argv.length === 1) {
       return { config: undefined };
@@ -140,14 +143,111 @@ export function parseScopeArgv(argv) {
       return { config: validateConfigPath(argv[1]) };
     }
   }
-  throw new HarnessError("INVALID_POLICY", "scope only supports -p <relative-json> or -b [relative-json] [--force]");
+  throw new HarnessError("INVALID_POLICY", "scope only supports -p <relative-json> [--noEmit] or -b [relative-json] [--force]");
 }
 
-async function loadCompiler(root) {
-  const typescript = await confined(root, path.join(root, "node_modules/typescript"), "consumer TypeScript", true);
-  const manifest = await import(pathToFileURL(path.join(typescript, "package.json")).href, { with: { type: "json" } });
-  if (manifest.default.version !== "5.5.4") throw new Error(`consumer TypeScript must be 5.5.4, received ${manifest.default.version}`);
-  return import(pathToFileURL(path.join(typescript, "lib/typescript.js")).href);
+function isPlainObject(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+async function assertConfinedRegularFile(realRoot, candidate, label) {
+  let resolved;
+  try {
+    resolved = await confined(realRoot, candidate, label, true);
+  } catch (error) {
+    throw new HarnessError("DEPENDENCY_PREPARATION_FAILED", error.message);
+  }
+  let stats;
+  try {
+    stats = await stat(resolved);
+  } catch (error) {
+    throw new HarnessError("DEPENDENCY_PREPARATION_FAILED", `${label} is missing: ${error.message}`);
+  }
+  if (!stats.isFile()) {
+    throw new HarnessError("DEPENDENCY_PREPARATION_FAILED", `${label} must be a file`);
+  }
+  return resolved;
+}
+
+async function resolveCompiler(realRoot, startDir) {
+  let dir = inside(realRoot, startDir) ? startDir : realRoot;
+  let tsDir = null;
+
+  while (inside(realRoot, dir)) {
+    const candidate = path.join(dir, "node_modules", "typescript");
+    let exists = false;
+    try {
+      await lstat(candidate);
+      exists = true;
+    } catch (error) {
+      if (error.code !== "ENOENT" && error.code !== "ENOTDIR") {
+        throw new HarnessError("DEPENDENCY_PREPARATION_FAILED", `cannot inspect consumer TypeScript at ${candidate}: ${error.message}`);
+      }
+    }
+    if (exists) {
+      try {
+        tsDir = await confined(realRoot, candidate, "consumer TypeScript", true);
+      } catch (error) {
+        throw new HarnessError("DEPENDENCY_PREPARATION_FAILED", error.message);
+      }
+      break;
+    }
+    if (dir === realRoot) break;
+    const parent = path.dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+
+  if (!tsDir) {
+    throw new HarnessError("DEPENDENCY_PREPARATION_FAILED", "consumer TypeScript (node_modules/typescript) was not found");
+  }
+
+  const tsPkgPath = await assertConfinedRegularFile(realRoot, path.join(tsDir, "package.json"), "consumer TypeScript package.json");
+  const tsLibPath = await assertConfinedRegularFile(realRoot, path.join(tsDir, "lib", "typescript.js"), "consumer TypeScript lib/typescript.js");
+  const tscBin = await assertConfinedRegularFile(realRoot, path.join(tsDir, "bin", "tsc"), "consumer TypeScript bin/tsc");
+
+  let manifest;
+  try {
+    manifest = JSON.parse(await readFile(tsPkgPath, "utf8"));
+  } catch (error) {
+    throw new HarnessError("DEPENDENCY_PREPARATION_FAILED", `invalid consumer TypeScript package.json: ${error.message}`);
+  }
+  if (!isPlainObject(manifest) || manifest.name !== "typescript" || typeof manifest.version !== "string" || !manifest.version.trim()) {
+    throw new HarnessError("DEPENDENCY_PREPARATION_FAILED", "consumer TypeScript package.json must declare name 'typescript' and a non-empty version");
+  }
+
+  let mod;
+  try {
+    mod = await import(pathToFileURL(tsLibPath).href);
+  } catch (error) {
+    throw new HarnessError("DEPENDENCY_PREPARATION_FAILED", `failed to load consumer TypeScript compiler API: ${error.message}`);
+  }
+  const ts = mod?.default && typeof mod.default === "object" ? mod.default : mod;
+  const requiredFns = [
+    "readConfigFile",
+    "parseJsonConfigFileContent",
+    "createProgram",
+    "resolveProjectReferencePath",
+    "flattenDiagnosticMessageText",
+  ];
+  for (const name of requiredFns) {
+    if (typeof ts?.[name] !== "function") {
+      throw new HarnessError("DEPENDENCY_PREPARATION_FAILED", `consumer TypeScript compiler API is missing ${name}`);
+    }
+  }
+  if (
+    !ts?.sys ||
+    typeof ts.sys !== "object" ||
+    typeof ts.sys.readFile !== "function" ||
+    typeof ts.sys.fileExists !== "function" ||
+    typeof ts.sys.readDirectory !== "function"
+  ) {
+    throw new HarnessError("DEPENDENCY_PREPARATION_FAILED", "consumer TypeScript compiler API is missing required sys methods");
+  }
+
+  return { ts, tscBin };
 }
 
 function messages(ts, diagnostics) { return diagnostics.map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n")); }
@@ -196,8 +296,8 @@ function configHost(ts, realRoot, configFiles) {
 export async function inspectProject(root, argv) {
   const parsedArgv = parseScopeArgv(argv);
   const realRoot = await realpath(root);
-  const ts = await loadCompiler(realRoot);
   const entry = await confined(realRoot, requestedConfig(realRoot, parsedArgv.config || "tsconfig.json"), "project config", true);
+  const { ts, tscBin } = await resolveCompiler(realRoot, path.dirname(entry));
   const visited = new Set(); const visiting = new Set(); const errors = [];
   const visit = async (config) => {
     if (visiting.has(config)) { errors.push(`configuration cycle: ${config}`); return; }
@@ -222,5 +322,5 @@ export async function inspectProject(root, argv) {
     visiting.delete(config); visited.add(config);
   };
   await visit(entry);
-  return { errors: [...new Set(errors)] };
+  return { errors: [...new Set(errors)], tscBin };
 }
