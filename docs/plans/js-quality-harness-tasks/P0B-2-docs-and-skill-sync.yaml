@@ -1,0 +1,83 @@
+# Phase 0B 初始任务包；依赖 P0B-1 经独立 Module CR 通过。
+task: "P0B-2"
+title: "同步去版本化 SKILL.md 与包 README，完成端到端实测验证"
+task_type: "feat"
+phase: "implementation"
+status: "planned"
+
+repository:
+  full_name: "TaurusWood/agentic-dev-system"
+  branch: "feat/js-quality-harness-skill"
+base_revision: "5f2d1542399091849468fca070f9d4427d6c6891"
+
+product_contract:
+  repository: "TaurusWood/agentic-dev-system"
+  path: "docs/plans/js-quality-harness-plan-v1.md"
+  revision: "7baff293939348fec26cf4074b56f612700f38ba"
+
+technical_contract:
+  repository: "TaurusWood/agentic-dev-system"
+  path: "docs/plans/js-quality-harness-phase0b.md"
+  section: "4. SKILL.md 更新边界 与 P0B-06"
+  revision: "5f2d1542399091849468fca070f9d4427d6c6891"
+
+test_mode: "lightweight"
+test_rationale: "纯文档与 Skill 同步 + 既有回归及真实消费仓端到端实测，无新核心算法逻辑。"
+test_contract: null
+
+applicable_standards:
+  - "docs/standards/engineering-principles.md"
+  - "docs/standards/failure-semantics.md"
+approved_exceptions: []
+
+depends_on:
+  - "P0B-1"
+
+read_scope:
+  - "AGENTS.md"
+  - "docs/plans/js-quality-harness-phase0b.md"
+  - "packages/js-quality-harness/README.md"
+  - "packages/js-quality-harness/src/cli.mjs"
+  - "skills/js-quality-harness/SKILL.md"
+
+write_scope:
+  - "packages/js-quality-harness/README.md"
+  - "skills/js-quality-harness/SKILL.md"
+
+forbidden_scope:
+  - "packages/js-quality-harness/src/**"
+  - "packages/js-quality-harness/tests/**"
+  - "prompts/**"
+  - "templates/**"
+  - "docs/standards/**"
+  - "skills/agentic-development/**"
+
+change_impact: null
+
+validation:
+  - "node --test packages/js-quality-harness/tests/*.test.mjs"
+  - "node scripts/check-protocol-drift.mjs"
+
+focused_acceptance:
+  - "P0B-06：skills/js-quality-harness/SKILL.md 彻底无消费仓版本号与布局限制；packages/js-quality-harness/README.md 与最终 CLI 参数及错误码一致"
+  - "记录真实消费仓（如 what-to-eat）端到端实测命令、结果与未覆盖项；环境缺失时诚实标记未验证"
+
+freeze_integrity:
+  result: "PASS"
+  checked_at_revision: "5f2d1542399091849468fca070f9d4427d6c6891"
+  notes:
+    - "DESIGN FREEZE established at 5f2d1542399091849468fca070f9d4427d6c6891 (user approved 2026-12-21)."
+
+stop_conditions:
+  - "P0B-1 尚未完成或未通过独立 Module CR"
+  - "合同 revision 为空或冻结完整性失败"
+  - "文档更新暴露源码与 Phase 0B 规格不一致"
+  - "需要修改源码或测试以迁就文档描述"
+
+handoff:
+  on_success: "向用户汇报 Phase 0B 完成证据与实测记录"
+  on_freeze_break: "owning-stage"
+
+notes:
+  - "当前规划基线 HEAD：bd5bb506fde9c80220d1c756e9a6d60ff30355c1；待 DESIGN FREEZE 提交及 P0B-1 完成后回填 base_revision 与 technical_contract.revision。"
+  - "工具包自身安装要求仅维护在 packages/js-quality-harness/README.md，不写入 SKILL.md。"
