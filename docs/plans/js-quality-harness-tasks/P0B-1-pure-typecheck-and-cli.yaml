@@ -2,8 +2,8 @@
 task: "P0B-1"
 title: "剥离消费仓依赖安装、去版本硬编码并实现无版本 Monorepo typecheck 与目标一致性门禁"
 task_type: "feat"
-phase: "test"
-status: "ready"
+phase: "implementation"
+status: "test-frozen"
 
 repository:
   full_name: "TaurusWood/agentic-dev-system"
@@ -24,7 +24,21 @@ technical_contract:
 test_mode: "independent"
 test_rationale: "涉及删除依赖安装层、公开 CLI/API 破坏性收敛、Monorepo 编译器路径防逃逸与 index/commit 目标一致性 fail-closed 护栏，需独立更新并冻结测试合同再实施。"
 
-test_contract: null
+test_contract:
+  revision: "f0bd4d0f7848fa915aaf33fd82f9f3045b135932"
+  paths:
+    - "packages/js-quality-harness/tests/typecheck.test.mjs"
+    - "packages/js-quality-harness/tests/snapshot-session.test.mjs"
+    - "packages/js-quality-harness/tests/expressions.test.mjs"
+    - "packages/js-quality-harness/tests/parameters.test.mjs"
+    - "packages/js-quality-harness/tests/fixtures/snapshot/**"
+    - "packages/js-quality-harness/tests/fixtures/typecheck/**"
+  coverage:
+    - "P0B-01: removed --prepare-dependencies CLI flag and options.prepareDependencies API field; passing them fails closed with INVALID_ARGUMENT / exit 2"
+    - "P0B-02: TS 5.5.4 hardcoding removed (5.9.3 passes); missing typescript / bin/tsc / lib/typescript.js / invalid package.json / missing required API exports fail closed with DEPENDENCY_PREPARATION_FAILED / exit 2 (not CONFIG_ERROR); PROCESS_ERROR/OUTPUT_ERROR injection retained"
+    - "P0B-03: Monorepo workspace with pnpm-workspace.yaml, workspace:*, subpackage node_modules/typescript, ignored dist/generated/prisma types, and -p <relative.json> --noEmit passes in worktree & clean commit; escaping symlinks and invalid tsconfig paths fail closed with exit 2"
+    - "P0B-04: index partial staging keeps expressions/parameters snapshot-pure while typecheck returns WORKTREE_MISMATCH / exit 2; full staging passes; commit target passes on clean checkout and returns WORKTREE_MISMATCH on dirty worktree or non-HEAD commit"
+    - "P0B-05: Phase 0A invariants (T1-01..T1-08, T2-02..T2-07, T3-01..T3-06, T4-01..T4-07) retained without pnpm install, using deterministic bin/tsc wrappers for INPUT_CHANGED and CLEANUP_FAILED"
 
 applicable_standards:
   - "docs/standards/engineering-principles.md"
@@ -95,9 +109,28 @@ focused_acceptance:
 
 freeze_integrity:
   result: "PASS"
-  checked_at_revision: "5f2d1542399091849468fca070f9d4427d6c6891"
+  checked_at_revision: "f0bd4d0f7848fa915aaf33fd82f9f3045b135932"
   notes:
     - "DESIGN FREEZE established at 5f2d1542399091849468fca070f9d4427d6c6891 (user approved 2026-12-21)."
+    - "TEST FREEZE established at f0bd4d0f7848fa915aaf33fd82f9f3045b135932 (independent Test Author bffd1dd0, coordinator review PASS)."
+test_evidence:
+  baseline_revision: "da182b56e4f909d6fe6819e51fb101d2479c4527"
+  baseline_result: "RED"
+  expected_failure:
+    - "P0B-01: 21 CLI/API tests fail because baseline requires --prepare-dependencies / options.prepareDependencies and accepts offline-install instead of INVALID_ARGUMENT."
+    - "P0B-02: typecheck.test.mjs P0B-02 fails because baseline inspect-project.mjs hardcodes version === '5.5.4' and rejects 5.9.3."
+    - "P0B-03: parseScopeArgv rejects ['-p', 'packages/app/tsconfig.json', '--noEmit'] with INVALID_POLICY; baseline rejects pnpm-workspace.yaml/workspace:* and lacks subpackage tsc resolution."
+    - "P0B-04: baseline lacks WORKTREE_MISMATCH under diverged index/commit typecheck."
+    - "P0B-05: T1-01..T1-08 pass (8/8) at baseline; T2-04/T2-06/T2-07 fail on removed --prepare-dependencies and baseline snapshot/session behavior."
+  notes:
+    - "node --test packages/js-quality-harness/tests/*.test.mjs at baseline da182b56: 33 total, 8 pass, 25 fail (expected RED)."
+    - "Standalone monorepo fixture dry-run verified tsc -p packages/app/tsconfig.json --noEmit exits 0 with no dist emitted."
+test_review:
+  verdict: "PASS"
+  reviewer: "coordinator, independent of P0B-1 Test Author context (bffd1dd0)"
+  reviewed_at_revision: "f0bd4d0f7848fa915aaf33fd82f9f3045b135932"
+  notes:
+    - "Verified strict write scope (tests & fixtures only), deterministic bin/tsc wrappers, no pnpm install coupling, and exact RED sensitivity."
 
 stop_conditions:
   - "合同 revision 为空、所需冻结未建立或执行基线过期"
