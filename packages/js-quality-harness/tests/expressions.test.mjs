@@ -995,25 +995,31 @@ test("T2-06 combined typecheck + expressions shares one snapshot, policyHash, se
         await withTempDir("t3-session-log-", async (logDir) => {
           const logPath = path.join(logDir, "session.log");
           await wrapTscForSessionLog(repoRoot, logPath);
-          const cleanCli = await runCliAsync(
-            defaultCliArgs(repoRoot, {
-              checks: ["typecheck", "expressions"],
-              scopes: ["app", "test"],
-            }),
-            { env: { TMPDIR: isolatedTmp } }
-          );
-          assert.equal(cleanCli.status, 0, cleanCli.stderr);
-          assert.deepEqual(readdirSync(isolatedTmp), [], "session dir must be completely cleaned up");
-          const records = readFileSync(logPath, "utf8").trim().split("\n").map((line) => JSON.parse(line));
-          assert.equal(records.length, 2, "tsc must run once per scope");
-          const seenSessionNames = new Set();
-          for (const rec of records) {
-            assert.equal(rec.entries.length, 1, "exactly one session dir must exist during run");
-            assert.equal(rec.entries[0].hasNodeModules, false, "node_modules must not be mirrored into TMPDIR");
-            seenSessionNames.add(rec.entries[0].name);
+          try {
+            const cleanCli = await runCliAsync(
+              defaultCliArgs(repoRoot, {
+                checks: ["typecheck", "expressions"],
+                scopes: ["app", "test"],
+              }),
+              { env: { TMPDIR: isolatedTmp } }
+            );
+            assert.equal(cleanCli.status, 0, cleanCli.stderr);
+            assert.deepEqual(readdirSync(isolatedTmp), [], "session dir must be completely cleaned up");
+            const records = readFileSync(logPath, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+            assert.equal(records.length, 2, "tsc must run once per scope");
+            const seenSessionNames = new Set();
+            for (const rec of records) {
+              assert.equal(rec.entries.length, 1, "exactly one session dir must exist during run");
+              assert.equal(rec.entries[0].hasNodeModules, false, "node_modules must not be mirrored into TMPDIR");
+              seenSessionNames.add(rec.entries[0].name);
+            }
+            assert.equal(seenSessionNames.size, 1, "both scopes must share the same session dir");
+            cleanReport = parseCliJson(cleanCli);
+          } finally {
+            const binPath = path.join(repoRoot, "node_modules/typescript/bin/tsc");
+            await writeFile(binPath, "#!/usr/bin/env node\nrequire('../lib/tsc.js');\n");
+            await chmod(binPath, 0o755);
           }
-          assert.equal(seenSessionNames.size, 1, "both scopes must share the same session dir");
-          cleanReport = parseCliJson(cleanCli);
         });
       });
 

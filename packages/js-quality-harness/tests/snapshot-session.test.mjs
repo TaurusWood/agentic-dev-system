@@ -936,21 +936,25 @@ test("T2-06 shares one session across scopes, overrides pass on cleanup failure 
               'fs.appendFileSync(logPath, JSON.stringify({ entries }) + "\\n");',
             ].join("\n")
           );
-          const multiCli = await runCliAsync(defaultCliArgs(repoRoot, { target: "worktree", scopes: ["app", "test"] }), {
-            env: { TMPDIR: isolatedTmp },
-          });
-          assert.equal(multiCli.status, 0, multiCli.stderr);
-          assert.deepEqual(readdirSync(isolatedTmp), []);
-          const records = readFileSync(logPath, "utf8").trim().split("\n").map((line) => JSON.parse(line));
-          assert.equal(records.length, 2);
-          const names = new Set();
-          for (const rec of records) {
-            assert.equal(rec.entries.length, 1);
-            assert.equal(rec.entries[0].hasNodeModules, false);
-            names.add(rec.entries[0].name);
+          try {
+            const multiCli = await runCliAsync(defaultCliArgs(repoRoot, { target: "worktree", scopes: ["app", "test"] }), {
+              env: { TMPDIR: isolatedTmp },
+            });
+            assert.equal(multiCli.status, 0, multiCli.stderr);
+            assert.deepEqual(readdirSync(isolatedTmp), []);
+            const records = readFileSync(logPath, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+            assert.equal(records.length, 2);
+            const names = new Set();
+            for (const rec of records) {
+              assert.equal(rec.entries.length, 1);
+              assert.equal(rec.entries[0].hasNodeModules, false);
+              names.add(rec.entries[0].name);
+            }
+            assert.equal(names.size, 1, "both scopes must share one session dir");
+            multiReport = parseCliJson(multiCli);
+          } finally {
+            await restoreTsc(repoRoot);
           }
-          assert.equal(names.size, 1, "both scopes must share one session dir");
-          multiReport = parseCliJson(multiCli);
         });
       });
 
@@ -1190,6 +1194,7 @@ test("P0B-03 supports Monorepo workspace with subpackage typescript, ignored dis
         "packages/shared/dist/index.d.ts": "export declare const sharedValue: string;\n",
         "packages/shared/dist/index.js": 'export const sharedValue = "ok";\n',
         "packages/db/src/generated/client.d.ts": "export interface GeneratedClient { name: string; }\n",
+        "packages/app/node_modules/@prisma/client/package.json": JSON.stringify({ name: "@prisma/client", types: "./index.d.ts" }),
         "packages/app/node_modules/@prisma/client/index.d.ts": "export interface PrismaUser { id: string; }\n",
       });
 
