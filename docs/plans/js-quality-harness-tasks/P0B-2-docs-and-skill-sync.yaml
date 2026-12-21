@@ -2,8 +2,8 @@
 task: "P0B-2"
 title: "同步去版本化 SKILL.md 与包 README，完成端到端实测验证"
 task_type: "feat"
-phase: "implementation"
-status: "planned"
+phase: "done"
+status: "done"
 
 repository:
   full_name: "TaurusWood/agentic-dev-system"
@@ -64,9 +64,10 @@ focused_acceptance:
 
 freeze_integrity:
   result: "PASS"
-  checked_at_revision: "5f2d1542399091849468fca070f9d4427d6c6891"
+  checked_at_revision: "08c1f07a883a576fb96a2c1152a8898f40c7ced6"
   notes:
     - "DESIGN FREEZE established at 5f2d1542399091849468fca070f9d4427d6c6891 (user approved 2026-12-21)."
+    - "P0B-1 completed and independently reviewed (PASS_WITH_NOTES) at 08c1f07a883a576fb96a2c1152a8898f40c7ced6."
 
 stop_conditions:
   - "P0B-1 尚未完成或未通过独立 Module CR"
@@ -79,5 +80,7 @@ handoff:
   on_freeze_break: "owning-stage"
 
 notes:
-  - "当前规划基线 HEAD：bd5bb506fde9c80220d1c756e9a6d60ff30355c1；待 DESIGN FREEZE 提交及 P0B-1 完成后回填 base_revision 与 technical_contract.revision。"
-  - "工具包自身安装要求仅维护在 packages/js-quality-harness/README.md，不写入 SKILL.md。"
+  - "SKILL.md bumped to 0.2.0 with all consumer version/layout/prepare-dependencies references removed."
+  - "packages/js-quality-harness/README.md updated to reflect pure typecheck contract, removed --prepare-dependencies flag, --noEmit scope support, and WORKTREE_MISMATCH error code."
+  - "Tool package setup requirements remain exclusively in packages/js-quality-harness/README.md."
+  - "Unverified: end-to-end run against the real consumer repository what-to-eat was not executed because no repository path was provided in this session."

@@ -1,21 +1,25 @@
 # `@tauruswood/js-quality-harness`
 
-Private Phase 0A quality harness package for running deterministic, fail-closed checks over a single immutable Git snapshot (`worktree`, `index`, or explicit `commit` + `base`).
+Quality harness package for running deterministic, fail-closed `typecheck`, `expressions`, and `parameters` checks over a Git repository (`worktree`, `index`, or explicit `commit` + `base`).
 
-Authoritative specification: [`docs/plans/js-quality-harness-phase0.md`](../../docs/plans/js-quality-harness-phase0.md).
+Authoritative specifications:
+- Phase 0B specification (current): [`docs/plans/js-quality-harness-phase0b.md`](../../docs/plans/js-quality-harness-phase0b.md)
+- Phase 0A specification (historical baseline): [`docs/plans/js-quality-harness-phase0.md`](../../docs/plans/js-quality-harness-phase0.md)
 
-## Capabilities
+## Responsibilities
 
-- **`typecheck`**: Fail-closed TypeScript (`5.5.4`) checking via consumer config-graph preflight, read-only baseline matching (with `--update-baseline` rejected), and strict process/stdout/stderr classification.
-- **`expressions`**: ESLint `10.13.0` + `typescript-eslint` `8.71.2` enforcement of `no-nested-ternary`, `harness/no-mixed-conditional`, and `harness/no-conditional-object`, supporting `full-file` and `changed-expression` (with pure-deletion `+b,0` gap detection and unchanged-diff token mapping).
-- **`parameters`**: Core `max-params` (`countThis: "except-void"`) across `FunctionDeclaration`, `FunctionExpression`, `ArrowFunctionExpression`, `TSDeclareFunction`, and `TSFunctionType`, with 1-to-1 pairing (`stable-owner`, `unchanged-span`, `unique-structure`) and `INCOMPARABLE` ambiguity reporting.
+- **Consumer repository owns**: package manager (`pnpm`/`npm`/`yarn`/`bun`), dependency installation, monorepo/workspace layout, and any build/codegen prerequisites required by `typecheck` (e.g., workspace `dist/` outputs or generated Prisma client types).
+- **This harness owns**:
+  - **`expressions`**: ESLint `10.13.0` + `typescript-eslint` `8.71.2` enforcement of `no-nested-ternary`, `harness/no-mixed-conditional`, and `harness/no-conditional-object` over an immutable Git snapshot (`full-file` or `changed-expression` with pure-deletion `+b,0` gap detection and unchanged-diff token mapping).
+  - **`parameters`**: Core `max-params` (`countThis: "except-void"`) across `FunctionDeclaration`, `FunctionExpression`, `ArrowFunctionExpression`, `TSDeclareFunction`, and `TSFunctionType` over an immutable Git snapshot, with 1-to-1 pairing (`stable-owner`, `unchanged-span`, `unique-structure`) and `INCOMPARABLE` ambiguity reporting.
+  - **`typecheck`**: Fail-closed `tsc` gate wrapper using the consumer repository's pre-installed `typescript` (no package installation, no version pinning, no fallback to the harness's own `node_modules`). Performs nearest-upward compiler resolution inside `repoRoot`, compiler API capability checks, config-graph preflight, read-only baseline matching (with `--update-baseline` rejected), and strict process/stdout/stderr classification.
 
-## Requirements & Offline Setup
+## Tool Package Setup
+
+Tool runtime dependencies are installed inside `packages/js-quality-harness` only (separate from consumer repositories):
 
 - **Node.js**: `24.19.0` (ESM, `node:test`)
-- **pnpm**: `10.6.5` (`packageManager: "pnpm@10.6.5"`)
-
-Install tool dependencies offline inside `packages/js-quality-harness`:
+- **pnpm**: `10.6.5` (tool package `packageManager: "pnpm@10.6.5"`)
 
 ```bash
 cd packages/js-quality-harness
@@ -37,7 +41,6 @@ node packages/js-quality-harness/src/cli.mjs \
   --policy quality-policy.json \
   --checks typecheck,expressions,parameters \
   --scopes all \
-  --prepare-dependencies offline-install \
   --format json
 ```
 
@@ -45,14 +48,15 @@ node packages/js-quality-harness/src/cli.mjs \
 
 | Flag | Required | Values / Notes |
 | --- | --- | --- |
-| `--repo` | Yes | Path to target Git repository |
+| `--repo` | Yes | Path to target Git repository root |
 | `--target` | Yes | `worktree`, `index`, or explicit commit SHA |
 | `--base` | Commit only | Base commit SHA (required for commit target; optional for `worktree`/`index`, defaults to `HEAD`) |
 | `--policy` | Yes | Consumer-relative path to `quality-policy.json` |
 | `--checks` | Yes | Non-empty comma-separated list of `typecheck`, `expressions`, `parameters` |
 | `--scopes` | No | Comma-separated typecheck scopes (default `all`; must stay `all` when `typecheck` is not selected) |
-| `--prepare-dependencies` | Yes | `offline-install` (required when `typecheck` is selected) or `none` (required when `typecheck` is not selected) |
 | `--format` | No | `json` (only supported format) |
+
+Passing the removed Phase 0A `--prepare-dependencies` flag (or `options.prepareDependencies` in `runChecks`) fails closed with `INVALID_ARGUMENT` (exit `2`).
 
 ### Output & Exit Codes
 
@@ -61,7 +65,7 @@ node packages/js-quality-harness/src/cli.mjs \
 - Exit codes:
   - `0` — `pass`
   - `1` — `violation`
-  - `2` — `tool-error` (invalid args/policy, config error, baseline error, process/output error, dependency prep failure, `INPUT_CHANGED`, `CLEANUP_FAILED`, `SYNTAX_ERROR`, `INCOMPARABLE`, etc.)
+  - `2` — `tool-error` (e.g., `INVALID_ARGUMENT`, `INVALID_POLICY`, `CONFIG_ERROR`, `BASELINE_ERROR`, `PROCESS_ERROR`, `OUTPUT_ERROR`, `DEPENDENCY_PREPARATION_FAILED`, `WORKTREE_MISMATCH`, `INPUT_CHANGED`, `CLEANUP_FAILED`, `SYNTAX_ERROR`, `INCOMPARABLE`)
 
 ## Policy Schema (`version: 1`)
 
@@ -72,8 +76,8 @@ node packages/js-quality-harness/src/cli.mjs \
     "baseline": "scripts/tsc-error-baseline.txt",
     "timeoutMs": 300000,
     "scopes": {
-      "app": ["-b", "--force"],
-      "test": ["-p", "tsconfig.test.json"]
+      "app": ["-p", "packages/app/tsconfig.json", "--noEmit"],
+      "build": ["-b", "--force"]
     }
   },
   "expressions": [
@@ -94,12 +98,15 @@ node packages/js-quality-harness/src/cli.mjs \
 
 - All paths and globs are consumer-relative (absolute paths and `..` traversal are rejected).
 - `typecheck` may be `null` only when `typecheck` is not selected; `expressions` may be `[]` only when `expressions` is not selected; `parameters` may be `null` only when `parameters` is not selected.
+- `typecheck.scopes` argv accepts `["-p", "<relative.json>"]`, `["-p", "<relative.json>", "--noEmit"]`, or `["-b", "<optional-relative.json>"?, "--force"?]`.
 
-## Supported Consumer Layout (`offline-install`)
+## Consumer Typecheck Contract
 
-- Single-importer `pnpm@10.6.5` project with `package.json` and `pnpm-lock.yaml`, using `typescript@5.5.4`.
-- Installed inside a disposable copy of the captured snapshot via `pnpm install --frozen-lockfile --offline --ignore-scripts`; the consumer's `node_modules` is never reused or linked.
-- `pnpm-workspace.yaml`, `workspace:`/`link:`/`file:` protocols, `.pnpmfile.*`, and external `modules-dir`/`store-dir`/`virtual-store-dir` `.npmrc` overrides fail closed with `UNSUPPORTED_DEPENDENCY_LAYOUT`.
+- `expressions` and `parameters` always read from the captured Git snapshot (`worktree`, `index`, or `commit` + `base`), including partial staging, with zero dependency on the consumer's `node_modules`.
+- `typecheck` runs against the consumer's prepared `repoRoot` (supporting single-package and monorepo/workspace layouts):
+  - `node_modules/typescript` is resolved nearest-upward from each scope's `tsconfig` directory up to `repoRoot` and must remain confined inside `repoRoot` (no escaping symlinks).
+  - The resolved compiler must provide a valid `package.json` (`name: "typescript"`, non-empty `version`) and the required TypeScript compiler API (`readConfigFile`, `parseJsonConfigFileContent`, `createProgram`, `resolveProjectReferencePath`, `flattenDiagnosticMessageText`, `sys`); otherwise `typecheck` fails closed with `DEPENDENCY_PREPARATION_FAILED` (exit `2`).
+  - When `--target` is `index` or `commit`, `typecheck` verifies that the working tree identity matches the target snapshot identity before execution (and again after); mismatches fail closed with `WORKTREE_MISMATCH` (exit `2`) before running `tsc` (or `INPUT_CHANGED` if mutated mid-run).
 
 ## Verification
 
