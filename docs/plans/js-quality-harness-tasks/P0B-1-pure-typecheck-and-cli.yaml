@@ -2,8 +2,8 @@
 task: "P0B-1"
 title: "剥离消费仓依赖安装、去版本硬编码并实现无版本 Monorepo typecheck 与目标一致性门禁"
 task_type: "feat"
-phase: "implementation"
-status: "test-frozen"
+phase: "done"
+status: "done"
 
 repository:
   full_name: "TaurusWood/agentic-dev-system"
@@ -25,7 +25,7 @@ test_mode: "independent"
 test_rationale: "涉及删除依赖安装层、公开 CLI/API 破坏性收敛、Monorepo 编译器路径防逃逸与 index/commit 目标一致性 fail-closed 护栏，需独立更新并冻结测试合同再实施。"
 
 test_contract:
-  revision: "f0bd4d0f7848fa915aaf33fd82f9f3045b135932"
+  revision: "595af1df405a9d51a2aeafae53513c403fe9c924"
   paths:
     - "packages/js-quality-harness/tests/typecheck.test.mjs"
     - "packages/js-quality-harness/tests/snapshot-session.test.mjs"
@@ -109,10 +109,10 @@ focused_acceptance:
 
 freeze_integrity:
   result: "PASS"
-  checked_at_revision: "f0bd4d0f7848fa915aaf33fd82f9f3045b135932"
+  checked_at_revision: "08c1f07a883a576fb96a2c1152a8898f40c7ced6"
   notes:
     - "DESIGN FREEZE established at 5f2d1542399091849468fca070f9d4427d6c6891 (user approved 2026-12-21)."
-    - "TEST FREEZE established at f0bd4d0f7848fa915aaf33fd82f9f3045b135932 (independent Test Author bffd1dd0, coordinator review PASS)."
+    - "TEST FREEZE established at f0bd4d0f7848fa915aaf33fd82f9f3045b135932; re-frozen at 595af1df405a9d51a2aeafae53513c403fe9c924 after minimal fixture fixes (T2-06 bin/tsc restore & P0B-03 @prisma/client/package.json)."
 test_evidence:
   baseline_revision: "da182b56e4f909d6fe6819e51fb101d2479c4527"
   baseline_result: "RED"
@@ -143,8 +143,20 @@ handoff:
   on_success: "进入新的独立 Module CR 上下文；审核通过后解锁 P0B-2"
   on_freeze_break: "owning-stage"
 
+implementation_revision: "08c1f07a883a576fb96a2c1152a8898f40c7ced6"
+module_reviews:
+  - revision: "08c1f07a883a576fb96a2c1152a8898f40c7ced6"
+    verdict: "PASS_WITH_NOTES"
+    reviewer: "independent P0B-1 Module Reviewer (31b8c526)"
+    freeze_integrity: "PASS"
+    validation: "node --test packages/js-quality-harness/tests/*.test.mjs: 33/33 pass (44924.59ms); node scripts/check-protocol-drift.mjs: PASS."
+    findings:
+      - "[LOW/bookkeeping] Updated test_contract.revision from initial f0bd4d0f to re-freeze 595af1df in this closeout."
+      - "[LOW/awareness] runTsc retains an unreachable default tscBin parameter; symlinked tsconfig pointing into a shared config dir resolves typescript starting from target realpath dir (matches Design §3.3)."
+    next_stage: "Unlock P0B-2"
+
 notes:
-  - "当前规划基线 HEAD：bd5bb506fde9c80220d1c756e9a6d60ff30355c1；待用户确认 DESIGN FREEZE 后由提交 SHA 回填 base_revision 与 technical_contract.revision。"
+  - "当前规划基线 HEAD：bd5bb506fde9c80220d1c756e9a6d60ff30355c1；已回填 DESIGN FREEZE 5f2d1542399091849468fca070f9d4427d6c6891。"
   - "product_contract 沿用历史 revision 7baff293939348fec26cf4074b56f612700f38ba；Phase 0B 职责收口方向已由用户于 2026-12-21 确认。"
   - "独立 Test 阶段仅可写测试与 fixture：packages/js-quality-harness/tests/typecheck.test.mjs、snapshot-session.test.mjs、expressions.test.mjs、parameters.test.mjs、tests/fixtures/snapshot/**、tests/fixtures/typecheck/**。"
   - "Coding 有效可写范围 = write_scope 减去已冻结 test_contract.paths，并在 handoff 中明列。"
