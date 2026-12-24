@@ -1,27 +1,29 @@
 ---
 name: js-quality-harness
-description: Run fail-closed TypeScript, expression, max-params, and structure quality checks on a Git repository using @tauruswood/js-quality-harness. Use when configuring quality-policy.json, running the JS/TS quality harness CLI or runChecks API, or diagnosing exit-code 1/2 violations and tool-errors.
+description: Run fail-closed TypeScript, expression, max-params, structure, practices, dependencies, Tier B probe/ledger, guard-tests, module index, and diff-plan checks on a Git repository using @tauruswood/js-quality-harness. Use when configuring quality-policy.json, running the JS/TS quality harness CLI or API, or diagnosing exit-code 1/2 violations and tool-errors.
 license: MIT
 compatibility: Requires a local checkout of TaurusWood/agentic-dev-system (packages/js-quality-harness) with its own runtime dependencies installed. Consumer package managers, TypeScript versions, and repository layouts are owned by the consumer repository.
 metadata:
-  version: "0.2.0"
+  version: "0.3.0"
   source: "TaurusWood/agentic-dev-system"
 ---
 
 # JS/TS Quality Harness
 
-Run deterministic, fail-closed `typecheck`, `expressions`, `parameters`, and `structure` checks on a Git repository (`worktree`, `index`, or explicit `commit` + `base`).
+Run deterministic, fail-closed quality checks and structural governance workflows on a Git repository (`worktree`, `index`, or explicit `commit` + `base`).
 
 Authoritative package & specification:
 - Tool setup, exports & CLI reference: `packages/js-quality-harness/README.md`
-- Phase 0B specification: `docs/plans/js-quality-harness-phase0b.md`
+- Full roadmap & status: `docs/plans/js-quality-harness-roadmap-status.md`
+- L2 Tier B review companion skill: `skills/js-chain-review/SKILL.md`
 
 ## 1. Boundary of Responsibility
 
-- **Consumer repository owns**: its package manager, dependency installation, monorepo/workspace layout, TypeScript compiler, and any generated files or build outputs required for type-checking (e.g., workspace `dist/` artifacts or generated client types).
+- **Consumer repository owns**: its package manager, dependency installation, monorepo/workspace layout, TypeScript compiler, and any generated files or build outputs required for type-checking.
 - **This harness owns**:
-  - `expressions`, `parameters`, and `structure`: evaluated strictly over the captured Git snapshot (`worktree`, `index`, or `commit`), with no dependency on the consumer's `node_modules`.
-  - `typecheck`: fail-closed `tsc` gate wrapper over the consumer's prepared working tree, using the consumer's own `typescript` compiler (never installing dependencies and never falling back to the harness's own `node_modules`).
+  - Snapshot-only checks (`expressions`, `parameters`, `structure`, `practices`, `dependencies`): evaluated strictly over the captured Git snapshot with zero dependency on the consumer's `node_modules`.
+  - `typecheck`: fail-closed `tsc` gate wrapper over the consumer's prepared working tree, using the consumer's own `typescript` compiler (never installing dependencies or falling back to the harness's own `node_modules`).
+  - Governance workflows: `probe` / `approve` / `verify` (Tier B ledger), `guard-tests` (multi-root test contract freeze), `index` (module structure & rule-test anchor index), and `diff-plan` (1-page signature tree comparison).
 - Missing prerequisites, invalid configs, or mismatched targets always fail closed with exit `2`.
 
 ## 2. Locate the Harness Package
@@ -31,97 +33,47 @@ Authoritative package & specification:
 
 ## 3. Configure `quality-policy.json` (`version: 1`)
 
-All paths and globs must be relative to the consumer repository root (no absolute paths or `..` traversal):
+All paths and globs must be relative to the consumer repository root (no absolute paths or `..` traversal). Optional sections may be omitted or set to `null` when not selected:
 
-```json
-{
-  "version": 1,
-  "typecheck": {
-    "baseline": "scripts/tsc-error-baseline.txt",
-    "timeoutMs": 300000,
-    "scopes": {
-      "app": ["-p", "packages/app/tsconfig.json", "--noEmit"],
-      "build": ["-b", "--force"]
-    }
-  },
-  "expressions": [
-    {
-      "rule": "no-nested-ternary",
-      "mode": "changed-expression",
-      "files": ["src/**/*.{ts,tsx}"],
-      "ignores": []
-    },
-    {
-      "rule": "harness/no-mixed-conditional",
-      "mode": "changed-expression",
-      "files": ["src/**/*.{ts,tsx}"],
-      "ignores": []
-    },
-    {
-      "rule": "harness/no-conditional-object",
-      "mode": "changed-expression",
-      "files": ["src/**/*.{ts,tsx}"],
-      "ignores": []
-    }
-  ],
-  "parameters": {
-    "files": ["src/**/*.{ts,tsx}"],
-    "ignores": [],
-    "limit": 4
-  },
-  "structure": {
-    "files": ["src/**/*.{ts,tsx}"],
-    "ignores": [],
-    "rules": {
-      "oneComponentPerFile": true,
-      "maxFileLines": 250,
-      "maxFunctionLines": 80,
-      "complexity": 15,
-      "maxDepth": 2,
-      "maxComponentProps": 8,
-      "maxUseState": 3,
-      "noInlineSvg": {
-        "enabled": true,
-        "files": ["src/**/*.tsx"],
-        "ignores": ["src/components/icons/**"]
-      }
-    }
-  }
-}
-```
+- `typecheck`: `{ baseline, timeoutMs, scopes }` (`-p <rel.json> [--noEmit]` or `-b [rel.json] [--force]`)
+- `expressions`: `[{ rule, mode, files, ignores }]`
+- `parameters`: `{ files, ignores, limit }`
+- `structure`: `{ files, ignores, rules: { oneComponentPerFile, maxFileLines, maxFunctionLines, complexity, maxDepth, maxComponentProps, maxUseState, noInlineSvg } }`
+- `practices`: `{ files, ignores, rules: { noSilentCatch, conditionInputs, cognitiveComplexity, maxCommentLines, banTsComment, noNestedComponent, noArrayIndexKey, noRenderRefAccess, noTimerAbuse, noSkippedTests, noGenericUtilFiles } }`
+- `dependencies`: `{ files, ignores, noCircular, componentDirectoryImports, restrictedImports, restrictedGlobals, noUnusedExports }`
+- `probe`: `{ files, ignores, ledgerPath, suspectsPath, thresholds }`
+- `guardTests`: `{ ruleTestFiles, configFiles, sutFiles, supportFiles, ignores }`
 
-Rules:
-- Set `"typecheck": null` only when `typecheck` is not selected; `"expressions": []` only when `expressions` is not selected; `"parameters": null` only when `parameters` is not selected; `"structure"` may be omitted or `null` only when `structure` is not selected.
-- Individual entries under `structure.rules` are optional and accept `false`/`null` to disable.
-- `typecheck.scopes` argv accepts `["-p", "<relative.json>"]`, `["-p", "<relative.json>", "--noEmit"]`, or `["-b", "<optional-relative.json>"?, "--force"?]`.
-- Same expression `rule` matching the same file under both `full-file` and `changed-expression` fails with `INVALID_POLICY`.
+See `packages/js-quality-harness/README.md` for full examples and default values.
 
-## 4. Run Checks via `cli.mjs` or `runChecks`
+## 4. Run Checks & Subcommands via `cli.mjs`
 
 ```bash
+# Main checks (default subcommand)
 node "$JS_QUALITY_HARNESS_ROOT/src/cli.mjs" \
-  --repo /path/to/consumer-repo \
-  --target worktree \
-  --policy quality-policy.json \
-  --checks typecheck,expressions,parameters,structure \
-  --scopes all \
-  --format json
+  --repo /path/to/consumer-repo --target worktree --policy quality-policy.json \
+  --checks typecheck,expressions,parameters,structure,practices,dependencies \
+  --scopes all --format json
+
+# Tier B escape-hatch workflow
+node "$JS_QUALITY_HARNESS_ROOT/src/cli.mjs" probe --repo /path/to/consumer-repo --policy quality-policy.json [--write]
+node "$JS_QUALITY_HARNESS_ROOT/src/cli.mjs" approve --repo /path/to/consumer-repo --policy quality-policy.json --id <id-or-astHash> --reason "..."
+node "$JS_QUALITY_HARNESS_ROOT/src/cli.mjs" verify --repo /path/to/consumer-repo --policy quality-policy.json --target <commit> --base <base>
+
+# Multi-root test freeze, module index, and signature-tree diff
+node "$JS_QUALITY_HARNESS_ROOT/src/cli.mjs" guard-tests --repo /path/to/consumer-repo --policy quality-policy.json
+node "$JS_QUALITY_HARNESS_ROOT/src/cli.mjs" index --repo /path/to/consumer-repo --domain <name> --scope <dir> [--write | --check]
+node "$JS_QUALITY_HARNESS_ROOT/src/cli.mjs" diff-plan --repo /path/to/consumer-repo --plan <plan.txt>
 ```
 
 Target modes:
-- `--target worktree`: local uncommitted changes vs `HEAD` (recommended for local full checks including `typecheck`).
-- `--target index`: staged index vs `HEAD` (for pre-commit). `expressions`, `parameters`, and `structure` always inspect the staged snapshot even under partial staging; `typecheck` requires the working tree to match the index, otherwise it fails closed with `WORKTREE_MISMATCH`.
-- `--target <commit-sha> --base <base-sha>`: explicit commit range (for CI). `expressions`, `parameters`, and `structure` read directly from the commits; `typecheck` requires a clean checkout matching `<commit-sha>`, otherwise it fails closed with `WORKTREE_MISMATCH`.
-- `--update-baseline` is always rejected; never modify `tsc-error-baseline.txt` to silence failures.
+- `--target worktree`: local uncommitted changes vs `HEAD` (recommended for full local checks including `typecheck`).
+- `--target index`: staged index vs `HEAD` (for pre-commit). Snapshot checks inspect the staged index even under partial staging; `typecheck` fails closed with `WORKTREE_MISMATCH` if the working tree differs from the index.
+- `--target <commit-sha> --base <base-sha>`: explicit commit range (for CI). Snapshot checks read from commits; `typecheck` requires a clean checkout matching `<commit-sha>`.
+- `--update-baseline` is always rejected; inline `eslint-disable` comments are ignored.
 
-## 5. Interpret JSON v1 `RunReport` and Exit Codes
-
-`stdout` emits exactly one JSON v1 `RunReport` object (`schemaVersion: 1`); `stderr` carries tool-error summaries.
+## 5. Interpret Exit Codes
 
 - **Exit `0` (`pass`)**: No violations and no tool-errors.
-- **Exit `1` (`violation`)**: Fixable code violations (`TS*` diagnostics not in read-only baseline, or `RULE_VIOLATION` for the 3 expression rules / `max-params`). Fix the code; inline `eslint-disable` comments are ignored by the harness.
-- **Exit `2` (`tool-error`)**: Fail-closed configuration, environment, ambiguity, or input failure. Never treat exit `2` as pass:
-  - `DEPENDENCY_PREPARATION_FAILED`: Consumer `node_modules/typescript` is missing, escapes the repository root, or lacks the required compiler API. Ensure the consumer repository's dependencies and build prerequisites are installed.
-  - `WORKTREE_MISMATCH`: `typecheck` was requested with `--target index` or `--target <commit>` while the working tree differs from the target snapshot. Stage all changes, check out the exact target commit cleanly, or run `expressions,parameters` separately for partial staging.
-  - `INCOMPARABLE`: `parameters` found an unmatched `after > limit` function alongside deleted `before` candidates with `count >= after` (`metric.candidates` lists them); either reduce parameters or preserve function identity.
-  - `INPUT_CHANGED`: Repository files, index, or target commit changed while checks were running; re-run on a quiet tree.
+- **Exit `1` (`violation`)**: Fixable violations (`TS*`, `RULE_VIOLATION`, `FROZEN_TEST_MODIFIED`).
+- **Exit `2` (`tool-error`)**: Fail-closed configuration, environment, ambiguity, or input failure (`DEPENDENCY_PREPARATION_FAILED`, `WORKTREE_MISMATCH`, `INCOMPARABLE`, `INPUT_CHANGED`, `CONFIG_ERROR`, `SYNTAX_ERROR`, etc.). Never treat exit `2` as pass.

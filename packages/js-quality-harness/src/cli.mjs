@@ -1,12 +1,22 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { HarnessError, toolError } from "./result.mjs";
-import { runChecks } from "./run-checks.mjs";
+import {
+  approveEscape,
+  buildModuleIndex,
+  runChecks,
+  runDiffPlan,
+  runGuardTests,
+  runProbe,
+  verifyEscapes,
+} from "./run-checks.mjs";
 import { buildRunReport, readToolMetadata } from "./snapshot/session.mjs";
 
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-const VALUE_FLAGS = new Set([
+const SUBCOMMANDS = new Set(["check", "probe", "approve", "verify", "guard-tests", "index", "diff-plan"]);
+
+const CHECK_VALUE_FLAGS = new Set([
   "--repo",
   "--target",
   "--base",
@@ -16,6 +26,21 @@ const VALUE_FLAGS = new Set([
   "--format",
 ]);
 
+const SUBCOMMAND_VALUE_FLAGS = {
+  probe: new Set(["--repo", "--target", "--base", "--policy", "--format"]),
+  approve: new Set(["--repo", "--target", "--base", "--policy", "--id", "--reason", "--format"]),
+  verify: new Set(["--repo", "--target", "--base", "--policy", "--format"]),
+  "guard-tests": new Set(["--repo", "--target", "--base", "--policy", "--format"]),
+  index: new Set(["--repo", "--target", "--base", "--domain", "--scope", "--output", "--format"]),
+  "diff-plan": new Set(["--repo", "--target", "--base", "--plan", "--format"]),
+};
+
+const SUBCOMMAND_BOOL_FLAGS = {
+  probe: new Set(["--write"]),
+  "guard-tests": new Set(["--allow-freeze-break"]),
+  index: new Set(["--write", "--check"]),
+};
+
 function splitCommaList(value, flagName) {
   const parts = value.split(",");
   if (parts.some((item) => !item.trim())) {
@@ -24,12 +49,18 @@ function splitCommaList(value, flagName) {
   return parts;
 }
 
-function parseCliArgs(argv) {
-  const parsed = new Map();
+function parseFlags(argv, valueFlags, boolFlags = new Set()) {
+  const values = new Map();
+  const bools = new Set();
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index];
     if (!token.startsWith("--")) {
       throw new HarnessError("INVALID_ARGUMENT", `unexpected positional argument: ${token}`);
+    }
+    if (boolFlags.has(token)) {
+      if (bools.has(token)) throw new HarnessError("INVALID_ARGUMENT", `duplicate flag: ${token}`);
+      bools.add(token);
+      continue;
     }
     const eqIndex = token.indexOf("=");
     let flag;
@@ -39,7 +70,7 @@ function parseCliArgs(argv) {
       value = token.slice(eqIndex + 1);
     } else {
       flag = token;
-      if (!VALUE_FLAGS.has(flag)) {
+      if (!valueFlags.has(flag)) {
         throw new HarnessError("INVALID_ARGUMENT", `unknown flag: ${flag}`);
       }
       if (index + 1 >= argv.length) {
@@ -48,51 +79,41 @@ function parseCliArgs(argv) {
       index += 1;
       value = argv[index];
     }
-    if (!VALUE_FLAGS.has(flag)) {
+    if (!valueFlags.has(flag)) {
       throw new HarnessError("INVALID_ARGUMENT", `unknown flag: ${flag}`);
     }
-    if (parsed.has(flag)) {
+    if (values.has(flag)) {
       throw new HarnessError("INVALID_ARGUMENT", `duplicate flag: ${flag}`);
     }
     if (!value) {
       throw new HarnessError("INVALID_ARGUMENT", `empty value for ${flag}`);
     }
-    parsed.set(flag, value);
+    values.set(flag, value);
   }
-
-  for (const required of ["--repo", "--target", "--policy", "--checks"]) {
-    if (!parsed.has(required)) {
-      throw new HarnessError("INVALID_ARGUMENT", `missing required flag: ${required}`);
-    }
-  }
-
-  const format = parsed.get("--format") ?? "json";
+  const format = values.get("--format") ?? "json";
   if (format !== "json") {
     throw new HarnessError("INVALID_ARGUMENT", `unsupported format '${format}'; only 'json' is supported`);
   }
+  return { values, bools };
+}
 
-  const options = {
-    repoRoot: parsed.get("--repo"),
-    target: parsed.get("--target"),
-    policyPath: parsed.get("--policy"),
-    checks: splitCommaList(parsed.get("--checks"), "--checks"),
-    scopes: parsed.has("--scopes") ? splitCommaList(parsed.get("--scopes"), "--scopes") : ["all"],
-  };
-  if (parsed.has("--base")) {
-    options.base = parsed.get("--base");
+function requireFlags(values, names) {
+  for (const name of names) {
+    if (!values.has(name)) {
+      throw new HarnessError("INVALID_ARGUMENT", `missing required flag: ${name}`);
+    }
   }
-  return options;
 }
 
 function collectToolErrorSummary(report) {
   const messages = [];
-  for (const diag of report.diagnostics) {
+  for (const diag of report.diagnostics ?? []) {
     if (diag.kind === "tool-error") {
       messages.push(`[${diag.code}] ${diag.message}`);
     }
   }
-  for (const check of report.checks) {
-    for (const diag of check.diagnostics) {
+  for (const check of report.checks ?? []) {
+    for (const diag of check.diagnostics ?? []) {
       if (diag.kind === "tool-error") {
         messages.push(`[${check.id}/${diag.code}] ${diag.message}`);
       }
@@ -107,11 +128,108 @@ function writeStream(stream, text) {
   });
 }
 
+async function dispatch(argv) {
+  let command = "check";
+  let rest = argv;
+  if (argv.length > 0 && !argv[0].startsWith("-")) {
+    command = argv[0];
+    if (!SUBCOMMANDS.has(command)) {
+      throw new HarnessError("INVALID_ARGUMENT", `unknown subcommand: ${command}`);
+    }
+    rest = argv.slice(1);
+  }
+
+  if (command === "check") {
+    const { values } = parseFlags(rest, CHECK_VALUE_FLAGS);
+    requireFlags(values, ["--repo", "--target", "--policy", "--checks"]);
+    const options = {
+      repoRoot: values.get("--repo"),
+      target: values.get("--target"),
+      policyPath: values.get("--policy"),
+      checks: splitCommaList(values.get("--checks"), "--checks"),
+      scopes: values.has("--scopes") ? splitCommaList(values.get("--scopes"), "--scopes") : ["all"],
+    };
+    if (values.has("--base")) options.base = values.get("--base");
+    return runChecks(options);
+  }
+
+  const { values, bools } = parseFlags(
+    rest,
+    SUBCOMMAND_VALUE_FLAGS[command],
+    SUBCOMMAND_BOOL_FLAGS[command] ?? new Set()
+  );
+
+  if (command === "probe") {
+    requireFlags(values, ["--repo", "--policy"]);
+    return runProbe({
+      repoRoot: values.get("--repo"),
+      target: values.get("--target") ?? "worktree",
+      base: values.get("--base") ?? null,
+      policyPath: values.get("--policy"),
+      writeSuspects: bools.has("--write"),
+    });
+  }
+
+  if (command === "approve") {
+    requireFlags(values, ["--repo", "--policy", "--id", "--reason"]);
+    return approveEscape({
+      repoRoot: values.get("--repo"),
+      target: values.get("--target") ?? "worktree",
+      base: values.get("--base") ?? null,
+      policyPath: values.get("--policy"),
+      targetId: values.get("--id"),
+      reason: values.get("--reason"),
+    });
+  }
+
+  if (command === "verify") {
+    requireFlags(values, ["--repo", "--policy"]);
+    return verifyEscapes({
+      repoRoot: values.get("--repo"),
+      target: values.get("--target") ?? "worktree",
+      base: values.get("--base") ?? null,
+      policyPath: values.get("--policy"),
+    });
+  }
+
+  if (command === "guard-tests") {
+    requireFlags(values, ["--repo", "--policy"]);
+    return runGuardTests({
+      repoRoot: values.get("--repo"),
+      target: values.get("--target") ?? "worktree",
+      base: values.get("--base") ?? null,
+      policyPath: values.get("--policy"),
+      allowFreezeBreak: bools.has("--allow-freeze-break"),
+    });
+  }
+
+  if (command === "index") {
+    requireFlags(values, ["--repo"]);
+    return buildModuleIndex({
+      repoRoot: values.get("--repo"),
+      target: values.get("--target") ?? "worktree",
+      base: values.get("--base") ?? null,
+      domain: values.get("--domain") ?? "module",
+      scope: values.get("--scope") ?? "src",
+      output: values.get("--output") ?? null,
+      write: bools.has("--write"),
+      check: bools.has("--check"),
+    });
+  }
+
+  requireFlags(values, ["--repo", "--plan"]);
+  return runDiffPlan({
+    repoRoot: values.get("--repo"),
+    target: values.get("--target") ?? "worktree",
+    base: values.get("--base") ?? null,
+    planPath: values.get("--plan"),
+  });
+}
+
 async function main() {
   let report;
   try {
-    const options = parseCliArgs(process.argv.slice(2));
-    report = await runChecks(options);
+    report = await dispatch(process.argv.slice(2));
   } catch (error) {
     const tool = await readToolMetadata(packageRoot).catch(() => null);
     const code = error instanceof HarnessError && error.code ? error.code : "INVALID_ARGUMENT";

@@ -1,9 +1,14 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkDependencies } from "./dependencies/check-dependencies.mjs";
+import { runDiffPlan } from "./diff-plan/diff-plan.mjs";
 import { checkExpressions } from "./expressions/check-expressions.mjs";
+import { runGuardTests } from "./guard-tests/guard-tests.mjs";
+import { buildModuleIndex } from "./index/build-index.mjs";
 import { checkParameters } from "./parameters/check-parameters.mjs";
 import { checkPractices } from "./practices/check-practices.mjs";
+import { approveEscape, verifyEscapes } from "./probe/ledger.mjs";
+import { runProbe } from "./probe/scan-suspects.mjs";
 import { HarnessError, toolError } from "./result.mjs";
 import { buildRunReport, readToolMetadata, runWithSnapshotSession } from "./snapshot/session.mjs";
 import { checkStructure } from "./structure/check-structure.mjs";
@@ -47,3 +52,12 @@ export async function runChecks(options) {
     });
   }
 }
+
+export {
+  runProbe,
+  approveEscape,
+  verifyEscapes,
+  runGuardTests,
+  buildModuleIndex,
+  runDiffPlan,
+};
