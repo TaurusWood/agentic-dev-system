@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { chmodSync, existsSync, readFileSync, readdirSync, realpathSync, watch } from "node:fs";
-import { chmod, cp, lstat, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
+import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { chmod, cp, lstat, mkdir, mkdtemp, readFile, readdir, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -11,6 +11,7 @@ import { runChecks } from "../src/run-checks.mjs";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const packageRoot = path.resolve(here, "..");
 const cliPath = path.join(packageRoot, "src", "cli.mjs");
+const testTypescript = path.join(packageRoot, "node_modules/typescript");
 const templateRoot = path.join(here, "fixtures", "snapshot");
 
 const GIT_ENV = {
@@ -20,12 +21,6 @@ const GIT_ENV = {
   GIT_COMMITTER_NAME: "Snapshot Test",
   GIT_COMMITTER_EMAIL: "snapshot-test@example.com",
   GIT_TERMINAL_PROMPT: "0",
-};
-
-const PNPM_OFFLINE_ENV = {
-  ...process.env,
-  COREPACK_ENABLE_DOWNLOAD_PROMPT: "0",
-  COREPACK_ENABLE_NETWORK: "0",
 };
 
 function git(cwd, ...args) {
@@ -74,6 +69,32 @@ async function applyFiles(root, files) {
   }
 }
 
+async function copyConsumerTypescript(repoRoot, relDest = "node_modules/typescript") {
+  const dest = path.join(repoRoot, relDest);
+  await mkdir(path.dirname(dest), { recursive: true });
+  await cp(testTypescript, dest, { recursive: true, dereference: true });
+}
+
+async function wrapTsc(repoRoot, hookBody, { relTsDir = "node_modules/typescript", forwardToReal = true } = {}) {
+  const binPath = path.join(repoRoot, relTsDir, "bin/tsc");
+  const lines = [
+    "#!/usr/bin/env node",
+    hookBody,
+  ];
+  if (forwardToReal) {
+    lines.push('require("../lib/tsc.js");');
+  }
+  lines.push("");
+  await writeFile(binPath, lines.join("\n"));
+  await chmod(binPath, 0o755);
+}
+
+async function restoreTsc(repoRoot, relTsDir = "node_modules/typescript") {
+  const binPath = path.join(repoRoot, relTsDir, "bin/tsc");
+  await writeFile(binPath, "#!/usr/bin/env node\nrequire('../lib/tsc.js');\n");
+  await chmod(binPath, 0o755);
+}
+
 async function withConsumerRepo(filesOrFn, maybeFn, options = {}) {
   const files = typeof filesOrFn === "function" ? {} : filesOrFn;
   const fn = typeof filesOrFn === "function" ? filesOrFn : maybeFn;
@@ -93,6 +114,9 @@ async function withConsumerRepo(filesOrFn, maybeFn, options = {}) {
       git(repoRoot, "commit", "-m", "initial snapshot fixture");
       headSha = git(repoRoot, "rev-parse", "HEAD");
     }
+    if (opts.copyTypescript !== false) {
+      await copyConsumerTypescript(repoRoot, opts.tsDest ?? "node_modules/typescript");
+    }
     return fn({ repoRoot, headSha });
   });
 }
@@ -101,7 +125,7 @@ function runCliAsync(args, { cwd = packageRoot, env = {} } = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [cliPath, ...args], {
       cwd,
-      env: { ...PNPM_OFFLINE_ENV, ...env },
+      env: { ...process.env, ...env },
       stdio: ["ignore", "pipe", "pipe"],
     });
     let stdout = "";
@@ -210,6 +234,10 @@ function assertRunReport(report, expectedOutcome, { expectSnapshot = true } = {}
   }
 }
 
+function allDiagnostics(report) {
+  return [...report.diagnostics, ...report.checks.flatMap((check) => check.diagnostics)];
+}
+
 function defaultRunOptions(repoRoot, overrides = {}) {
   return {
     repoRoot,
@@ -217,7 +245,6 @@ function defaultRunOptions(repoRoot, overrides = {}) {
     policyPath: "quality-policy.json",
     checks: ["typecheck"],
     scopes: ["all"],
-    prepareDependencies: "offline-install",
     ...overrides,
   };
 }
@@ -228,7 +255,6 @@ function defaultCliArgs(repoRoot, overrides = {}) {
     "--target", overrides.target ?? "worktree",
     "--policy", overrides.policyPath ?? "quality-policy.json",
     "--checks", (overrides.checks ?? ["typecheck"]).join(","),
-    "--prepare-dependencies", overrides.prepareDependencies ?? "offline-install",
     "--format", overrides.format ?? "json",
   ];
   if (overrides.base !== undefined) {
@@ -240,121 +266,178 @@ function defaultCliArgs(repoRoot, overrides = {}) {
   return args;
 }
 
-async function runCliWithDisposableObserver(args, { cwd = packageRoot, predicate, onMatch }) {
-  return withTempDir("t2-isolated-tmp-", async (rawTmp) => {
-    const isolatedTmp = realpathSync(rawTmp);
-    const seenDirs = new Set();
-    let matched = false;
-    let observerError = null;
-    let watcher;
-    let pollTimer;
+test("P0B-04 enforces index/commit target consistency guard for typecheck while keeping expressions/parameters snapshot-pure", async () => {
+  const fullPolicy = JSON.stringify({
+    version: 1,
+    typecheck: {
+      baseline: null,
+      timeoutMs: 60_000,
+      scopes: {
+        app: ["-p", "tsconfig.app.json"],
+        test: ["-p", "tsconfig.test.json"],
+      },
+    },
+    expressions: [
+      { rule: "no-nested-ternary", mode: "changed-expression", files: ["src/**/*.ts"], ignores: [] },
+    ],
+    parameters: {
+      files: ["src/**/*.ts"],
+      ignores: [],
+      limit: 4,
+    },
+  }, null, 2);
 
-    const scan = () => {
-      try {
-        for (const name of readdirSync(isolatedTmp)) {
-          const child = path.join(isolatedTmp, name);
-          seenDirs.add(child);
-          if (!matched && predicate(child)) {
-            matched = true;
-            onMatch(child);
-          }
-        }
-      } catch (err) {
-        if (!observerError) observerError = err;
-      }
-    };
-
-    watcher = watch(isolatedTmp, () => scan());
-    pollTimer = setInterval(scan, 10);
-
-    try {
-      const cliResult = await runCliAsync(args, {
-        cwd,
-        env: { TMPDIR: isolatedTmp },
-      });
-      scan();
-      if (observerError) throw observerError;
-      return {
-        cliResult,
-        isolatedTmp,
-        seenDirs: [...seenDirs],
-        matched,
-        remainingEntries: readdirSync(isolatedTmp),
-      };
-    } finally {
-      clearInterval(pollTimer);
-      watcher.close();
-    }
-  });
-}
-
-test("T2-01 inspects index, worktree, and commit targets independently under partial staging", async () => {
-  await withConsumerRepo(async ({ repoRoot, headSha }) => {
+  await withConsumerRepo({ "quality-policy.json": fullPolicy }, async ({ repoRoot, headSha }) => {
     const pkgExport = await import("@tauruswood/js-quality-harness");
     assert.equal(pkgExport.runChecks, runChecks);
 
-    // Stage a type error in index while keeping worktree clean
-    await writeFile(path.join(repoRoot, "src/app.ts"), 'export const greeting: number = "staged-bad";\n');
+    // 1. Partial staging: bad index, clean worktree
+    await writeFile(
+      path.join(repoRoot, "src/app.ts"),
+      [
+        'import { greet } from "@alias/helper.js";',
+        'export const greeting: number = "staged-bad";',
+        "export const badNested = (a: boolean, b: boolean) => a ? 1 : b ? 2 : 3;",
+        "export function tooMany(a: number, b: number, c: number, d: number, e: number) { return a + b + c + d + e; }",
+        "export const keepGreet = greet;",
+        "",
+      ].join("\n")
+    );
     git(repoRoot, "add", "src/app.ts");
-    await writeFile(path.join(repoRoot, "src/app.ts"), 'import { greet } from "@alias/helper.js";\nexport const greeting: string = greet("clean");\n');
+    await writeFile(
+      path.join(repoRoot, "src/app.ts"),
+      'import { greet } from "@alias/helper.js";\nexport const greeting: string = greet("clean");\n'
+    );
 
-    const indexCli = await runCliAsync(defaultCliArgs(repoRoot, { target: "index" }), { cwd: repoRoot });
-    assert.equal(indexCli.status, 1);
-    const indexReport = parseCliJson(indexCli);
-    assertRunReport(indexReport, "violation");
-    assert.equal(indexReport.snapshot.baseRevision, headSha);
-    assert.ok(indexReport.checks[0].diagnostics.some((d) => d.code === "TS2322" && d.path === "src/app.ts"));
+    // expressions & parameters alone read strictly from staged index snapshot
+    const exprIndexCli = await runCliAsync(defaultCliArgs(repoRoot, { target: "index", checks: ["expressions"] }), { cwd: repoRoot });
+    assert.equal(exprIndexCli.status, 1, exprIndexCli.stderr);
+    assertRunReport(parseCliJson(exprIndexCli), "violation");
 
-    const worktreeReport = await runChecks(defaultRunOptions(repoRoot, { target: "worktree" }));
-    assertRunReport(worktreeReport, "pass");
-    assert.equal(worktreeReport.snapshot.baseRevision, headSha);
+    const paramIndexCli = await runCliAsync(defaultCliArgs(repoRoot, { target: "index", checks: ["parameters"] }), { cwd: repoRoot });
+    assert.equal(paramIndexCli.status, 1, paramIndexCli.stderr);
+    assertRunReport(parseCliJson(paramIndexCli), "violation");
 
+    // typecheck (alone and combined) under partial staging fails closed with WORKTREE_MISMATCH
+    for (const checks of [["typecheck"], ["typecheck", "expressions"], ["expressions", "typecheck", "parameters"]]) {
+      const res = await runCliAsync(defaultCliArgs(repoRoot, { target: "index", checks }), { cwd: repoRoot });
+      assert.equal(res.status, 2, checks.join(","));
+      const report = parseCliJson(res);
+      assertRunReport(report, "tool-error");
+      assert.ok(allDiagnostics(report).some((d) => d.code === "WORKTREE_MISMATCH"), checks.join(","));
+    }
+
+    // Worktree is clean, so worktree typecheck passes
     const worktreeCli = await runCliAsync(defaultCliArgs(repoRoot, { target: "worktree" }), { cwd: repoRoot });
-    assert.equal(worktreeCli.status, 0);
+    assert.equal(worktreeCli.status, 0, worktreeCli.stderr);
     assertRunReport(parseCliJson(worktreeCli), "pass");
 
-    // Flip: clean index, broken worktree
+    // 2. Flip: clean index, bad worktree
     git(repoRoot, "add", "src/app.ts");
-    await writeFile(path.join(repoRoot, "src/app.ts"), 'export const greeting: number = "worktree-bad";\n');
+    await writeFile(
+      path.join(repoRoot, "src/app.ts"),
+      [
+        'export const greeting: number = "worktree-bad";',
+        "export const badNested = (a: boolean, b: boolean) => a ? 1 : b ? 2 : 3;",
+        "export function tooMany(a: number, b: number, c: number, d: number, e: number) { return a + b + c + d + e; }",
+        "",
+      ].join("\n")
+    );
 
-    const cleanIndexReport = await runChecks(defaultRunOptions(repoRoot, { target: "index" }));
-    assertRunReport(cleanIndexReport, "pass");
+    const cleanExprIndex = await runChecks(defaultRunOptions(repoRoot, { target: "index", checks: ["expressions"] }));
+    assertRunReport(cleanExprIndex, "pass");
+    const cleanParamIndex = await runChecks(defaultRunOptions(repoRoot, { target: "index", checks: ["parameters"] }));
+    assertRunReport(cleanParamIndex, "pass");
 
-    const dirtyWorktreeCli = await runCliAsync(defaultCliArgs(repoRoot, { target: "worktree" }), { cwd: repoRoot });
-    assert.equal(dirtyWorktreeCli.status, 1);
-    const dirtyWorktreeReport = parseCliJson(dirtyWorktreeCli);
-    assertRunReport(dirtyWorktreeReport, "violation");
-    assert.ok(dirtyWorktreeReport.checks[0].diagnostics.some((d) => d.code === "TS2322" && d.path === "src/app.ts"));
+    const flippedMismatch = await runCliAsync(defaultCliArgs(repoRoot, { target: "index", checks: ["typecheck"] }), { cwd: repoRoot });
+    assert.equal(flippedMismatch.status, 2, flippedMismatch.stderr);
+    const flippedReport = parseCliJson(flippedMismatch);
+    assertRunReport(flippedReport, "tool-error");
+    assert.ok(allDiagnostics(flippedReport).some((d) => d.code === "WORKTREE_MISMATCH"));
 
-    // Commit target vs explicit base ignores dirty index/worktree
+    // 3. Full staging (worktree == index): clean passes, broken reports TS2322
+    git(repoRoot, "checkout", "--", "src/app.ts");
+    const fullStagedPass = await runCliAsync(defaultCliArgs(repoRoot, { target: "index", checks: ["typecheck"] }), { cwd: repoRoot });
+    assert.equal(fullStagedPass.status, 0, fullStagedPass.stderr);
+    assertRunReport(parseCliJson(fullStagedPass), "pass");
+
+    await writeFile(path.join(repoRoot, "src/app.ts"), 'export const greeting: number = "full-staged-bad";\n');
     git(repoRoot, "add", "src/app.ts");
+    const fullStagedFail = await runCliAsync(defaultCliArgs(repoRoot, { target: "index", checks: ["typecheck"] }), { cwd: repoRoot });
+    assert.equal(fullStagedFail.status, 1, fullStagedFail.stderr);
+    const fullStagedFailReport = parseCliJson(fullStagedFail);
+    assertRunReport(fullStagedFailReport, "violation");
+    assert.ok(fullStagedFailReport.checks[0].diagnostics.some((d) => d.code === "TS2322" && d.path === "src/app.ts"));
+
+    // 4. Commit target
     git(repoRoot, "commit", "-m", "commit with type error");
     const badCommit = git(repoRoot, "rev-parse", "HEAD");
 
-    await writeFile(path.join(repoRoot, "src/app.ts"), 'import { greet } from "@alias/helper.js";\nexport const greeting: string = greet("fixed-in-c3");\n');
+    await writeFile(
+      path.join(repoRoot, "src/app.ts"),
+      'import { greet } from "@alias/helper.js";\nexport const greeting: string = greet("fixed-in-c3");\n'
+    );
     git(repoRoot, "add", "src/app.ts");
     git(repoRoot, "commit", "-m", "fixed commit");
     const goodCommit = git(repoRoot, "rev-parse", "HEAD");
 
-    // Make both index and worktree dirty to prove commit mode ignores them
-    await writeFile(path.join(repoRoot, "src/app.ts"), 'export const greeting: number = "staged-noise";\n');
+    // Clean checkout at goodCommit passes typecheck
+    const cleanCommitCli = await runCliAsync(
+      defaultCliArgs(repoRoot, { target: goodCommit, base: badCommit, checks: ["typecheck"] }),
+      { cwd: repoRoot }
+    );
+    assert.equal(cleanCommitCli.status, 0, cleanCommitCli.stderr);
+    assertRunReport(parseCliJson(cleanCommitCli), "pass");
+
+    // Clean checkout on DIFFERENT commit (HEAD=goodCommit, target=badCommit) fails closed with WORKTREE_MISMATCH
+    const wrongCommitCli = await runCliAsync(
+      defaultCliArgs(repoRoot, { target: badCommit, base: headSha, checks: ["typecheck"] }),
+      { cwd: repoRoot }
+    );
+    assert.equal(wrongCommitCli.status, 2, wrongCommitCli.stderr);
+    const wrongCommitReport = parseCliJson(wrongCommitCli);
+    assertRunReport(wrongCommitReport, "tool-error");
+    assert.ok(allDiagnostics(wrongCommitReport).some((d) => d.code === "WORKTREE_MISMATCH"));
+
+    // Dirty worktree at goodCommit fails closed with WORKTREE_MISMATCH for typecheck
+    await writeFile(
+      path.join(repoRoot, "src/app.ts"),
+      [
+        'export const greeting: number = "staged-noise";',
+        "export const badNested = (a: boolean, b: boolean) => a ? 1 : b ? 2 : 3;",
+        "export function tooMany(a: number, b: number, c: number, d: number, e: number) { return a + b + c + d + e; }",
+        "",
+      ].join("\n")
+    );
     git(repoRoot, "add", "src/app.ts");
     await writeFile(path.join(repoRoot, "src/app.ts"), 'export const greeting: number = "worktree-noise";\n');
 
-    const badCommitReport = await runChecks(defaultRunOptions(repoRoot, { target: badCommit, base: headSha }));
-    assertRunReport(badCommitReport, "violation");
-    assert.equal(badCommitReport.snapshot.baseRevision, headSha);
-    assert.ok(badCommitReport.checks[0].diagnostics.some((d) => d.code === "TS2322"));
+    const dirtyCommitCli = await runCliAsync(
+      defaultCliArgs(repoRoot, { target: goodCommit, base: badCommit, checks: ["typecheck"] }),
+      { cwd: repoRoot }
+    );
+    assert.equal(dirtyCommitCli.status, 2, dirtyCommitCli.stderr);
+    const dirtyCommitReport = parseCliJson(dirtyCommitCli);
+    assertRunReport(dirtyCommitReport, "tool-error");
+    assert.ok(allDiagnostics(dirtyCommitReport).some((d) => d.code === "WORKTREE_MISMATCH"));
 
-    const goodCommitReport = await runChecks(defaultRunOptions(repoRoot, { target: goodCommit, base: badCommit }));
-    assertRunReport(goodCommitReport, "pass");
-    assert.equal(goodCommitReport.snapshot.baseRevision, badCommit);
+    // expressions / parameters alone still ignore dirty index and worktree in commit mode
+    const exprCommitReport = await runChecks(
+      defaultRunOptions(repoRoot, { target: goodCommit, base: badCommit, checks: ["expressions"] })
+    );
+    assertRunReport(exprCommitReport, "pass");
+    assert.equal(exprCommitReport.snapshot.baseRevision, badCommit);
+
+    const paramCommitReport = await runChecks(
+      defaultRunOptions(repoRoot, { target: goodCommit, base: badCommit, checks: ["parameters"] })
+    );
+    assertRunReport(paramCommitReport, "pass");
+    assert.equal(paramCommitReport.snapshot.baseRevision, badCommit);
   });
 });
 
-test("T2-02 reads policy, tsconfig, baseline, and path aliases strictly from the selected snapshot", async () => {
+test("T2-02 reads policy, tsconfig, baseline, and path aliases strictly from the selected snapshot and blocks diverged index typecheck", async () => {
   await withConsumerRepo(async ({ repoRoot }) => {
-    // Stage a distinct policy, tsconfig, baseline, and clean alias target in index
     await applyFiles(repoRoot, {
       "scripts/staged-baseline.txt": "# staged baseline\n",
       "src/staged-alias/helper.ts": "export function greet(name: string): string { return `staged:${name}`; }\n",
@@ -377,7 +460,7 @@ test("T2-02 reads policy, tsconfig, baseline, and path aliases strictly from the
           timeoutMs: 60_000,
           scopes: { staged: ["-p", "tsconfig.staged.json"] },
         },
-        expressions: [],
+        expressions: [{ rule: "no-nested-ternary", mode: "full-file", files: ["src/**/*.ts"], ignores: [] }],
         parameters: null,
       }, null, 2),
       "quality-policy.json": JSON.stringify({
@@ -387,13 +470,17 @@ test("T2-02 reads policy, tsconfig, baseline, and path aliases strictly from the
           timeoutMs: 60_000,
           scopes: { app: ["-p", "tsconfig.staged.json"] },
         },
-        expressions: [],
+        expressions: [{ rule: "no-nested-ternary", mode: "full-file", files: ["src/**/*.ts"], ignores: [] }],
         parameters: null,
       }, null, 2),
     });
     git(repoRoot, "add", "-A");
 
-    // Mutate worktree so all four artifacts diverge and staged-only files disappear from worktree
+    // Full staging (index == worktree): typecheck on index passes
+    const fullIndexReport = await runChecks(defaultRunOptions(repoRoot, { target: "index", scopes: ["app"] }));
+    assertRunReport(fullIndexReport, "pass");
+
+    // Mutate worktree so all four artifacts diverge and staged-only policy disappears from worktree
     await applyFiles(repoRoot, {
       "quality-policy.staged.json": null,
       "tsconfig.staged.json": null,
@@ -419,28 +506,31 @@ test("T2-02 reads policy, tsconfig, baseline, and path aliases strictly from the
           timeoutMs: 60_000,
           scopes: { app: ["-p", "tsconfig.worktree.json"] },
         },
-        expressions: [],
+        expressions: [{ rule: "no-nested-ternary", mode: "full-file", files: ["src/**/*.ts"], ignores: [] }],
         parameters: null,
       }, null, 2),
     });
 
-    const indexReport = await runChecks(defaultRunOptions(repoRoot, { target: "index", scopes: ["app"] }));
-    assertRunReport(indexReport, "pass");
+    // Diverged index typecheck must fail closed with WORKTREE_MISMATCH
+    const divergedIndexReport = await runChecks(defaultRunOptions(repoRoot, { target: "index", scopes: ["app"] }));
+    assertRunReport(divergedIndexReport, "tool-error");
+    assert.ok(allDiagnostics(divergedIndexReport).some((d) => d.code === "WORKTREE_MISMATCH"));
 
+    // Worktree typecheck uses worktree policy/tsconfig/alias and reports TS2322 with distinct hashes
     const worktreeReport = await runChecks(defaultRunOptions(repoRoot, { target: "worktree", scopes: ["app"] }));
     assertRunReport(worktreeReport, "violation");
     assert.ok(worktreeReport.checks[0].diagnostics.some((d) => d.code === "TS2322"));
-    assert.notEqual(indexReport.snapshot.policyHash, worktreeReport.snapshot.policyHash);
-    assert.notEqual(indexReport.snapshot.targetIdentity, worktreeReport.snapshot.targetIdentity);
+    assert.notEqual(fullIndexReport.snapshot.policyHash, worktreeReport.snapshot.policyHash);
+    assert.notEqual(fullIndexReport.snapshot.targetIdentity, worktreeReport.snapshot.targetIdentity);
 
-    // Policy staged only in index must succeed in index mode and fail closed in worktree mode
-    const stagedOnlyPolicyIndex = await runChecks(
-      defaultRunOptions(repoRoot, { target: "index", policyPath: "quality-policy.staged.json", scopes: ["staged"] })
+    // Policy staged only in index still succeeds for expressions in index mode and fails closed in worktree mode
+    const stagedOnlyExprIndex = await runChecks(
+      defaultRunOptions(repoRoot, { target: "index", policyPath: "quality-policy.staged.json", checks: ["expressions"], scopes: ["all"] })
     );
-    assertRunReport(stagedOnlyPolicyIndex, "pass");
+    assertRunReport(stagedOnlyExprIndex, "pass");
 
     const stagedOnlyPolicyWorktree = await runChecks(
-      defaultRunOptions(repoRoot, { target: "worktree", policyPath: "quality-policy.staged.json", scopes: ["staged"] })
+      defaultRunOptions(repoRoot, { target: "worktree", policyPath: "quality-policy.staged.json", checks: ["expressions"], scopes: ["all"] })
     );
     assertRunReport(stagedOnlyPolicyWorktree, "tool-error", { expectSnapshot: false });
   });
@@ -464,7 +554,6 @@ test("T2-03 handles add/delete/rename, space and non-ASCII paths, symlinks, bina
       }, null, 2),
     },
     async ({ repoRoot }) => {
-      // Remove committed broken file in worktree, add space/non-ASCII path, valid internal symlink, binary asset, and rename test
       await rm(path.join(repoRoot, "src/obsolete-err.ts"));
       await applyFiles(repoRoot, {
         "src/dir with space/模块 café.ts": "export const label = 'café';\n",
@@ -476,7 +565,6 @@ test("T2-03 handles add/delete/rename, space and non-ASCII paths, symlinks, bina
           "export const greeting: string = `${greet(label)}:${linkGreet('ok')}`;",
         ].join("\n") + "\n",
         "assets/logo.bin": Buffer.from([0x00, 0xff, 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-        // Ignored artifacts must not be captured or fail in worktree mode
         "dist/ignored.js": "const ignored = true;\n",
         "node_modules/ignored-pkg/index.js": "module.exports = {};\n",
       });
@@ -497,10 +585,10 @@ test("T2-03 handles add/delete/rename, space and non-ASCII paths, symlinks, bina
       assertRunReport(worktreePassAgain, "pass");
       assert.equal(worktreePassAgain.snapshot.targetIdentity, worktreePass.snapshot.targetIdentity);
 
-      // Index still retains obsolete-err.ts so index mode reports TS2322
+      // Worktree differs from index, so typecheck on index fails closed with WORKTREE_MISMATCH
       const indexBeforeStage = await runChecks(defaultRunOptions(repoRoot, { target: "index" }));
-      assertRunReport(indexBeforeStage, "violation");
-      assert.ok(indexBeforeStage.checks[0].diagnostics.some((d) => d.path === "src/obsolete-err.ts"));
+      assertRunReport(indexBeforeStage, "tool-error");
+      assert.ok(allDiagnostics(indexBeforeStage).some((d) => d.code === "WORKTREE_MISMATCH"));
 
       // Mutating binary asset changes targetIdentity while staying pass
       await writeFile(
@@ -518,7 +606,7 @@ test("T2-03 handles add/delete/rename, space and non-ASCII paths, symlinks, bina
       assertRunReport(afterSymlinkEdit, "pass");
       assert.notEqual(afterSymlinkEdit.snapshot.targetIdentity, afterBinaryEdit.snapshot.targetIdentity);
 
-      // Staging everything makes index and worktree identities identical
+      // Staging everything makes index and worktree identities identical and typecheck passes
       git(repoRoot, "add", "-A");
       const indexAfterStage = await runChecks(defaultRunOptions(repoRoot, { target: "index" }));
       assertRunReport(indexAfterStage, "pass");
@@ -564,7 +652,7 @@ test("T2-03 handles add/delete/rename, space and non-ASCII paths, symlinks, bina
         assert.equal(res.status, 2);
         assertRunReport(parseCliJson(res), "tool-error", { expectSnapshot: false });
       }
-    });
+    }, { copyTypescript: false });
   });
 
   // Tracked node_modules/ and tracked .harness/cache/ must be rejected, not silently omitted
@@ -581,8 +669,8 @@ test("T2-03 handles add/delete/rename, space and non-ASCII paths, symlinks, bina
   }
 });
 
-test("T2-04 keeps targetIdentity stable on index stat refresh and returns INPUT_CHANGED when input mutates mid-run", async () => {
-  await withConsumerRepo(async ({ repoRoot }) => {
+test("T2-04 keeps targetIdentity stable on index stat refresh and deterministically detects mid-run mutations", async () => {
+  await withConsumerRepo(async ({ repoRoot, headSha }) => {
     const first = await runChecks(defaultRunOptions(repoRoot, { target: "index" }));
     assertRunReport(first, "pass");
 
@@ -594,51 +682,105 @@ test("T2-04 keeps targetIdentity stable on index stat refresh and returns INPUT_
     assertRunReport(second, "pass");
     assert.equal(second.snapshot.targetIdentity, first.snapshot.targetIdentity);
 
-    // Mid-run mutation in worktree mode
-    const worktreeMutation = await runCliWithDisposableObserver(
-      defaultCliArgs(repoRoot, { target: "worktree" }),
-      {
-        predicate: (childDir) => existsSync(path.join(childDir, "node_modules", "typescript", "lib", "typescript.js")),
-        onMatch: () => {
-          execFileSync("node", [
-            "-e",
-            `require("node:fs").appendFileSync(${JSON.stringify(path.join(repoRoot, "src/app.ts"))}, "\\nexport const mutated = 1;\\n")`,
-          ]);
-        },
-      }
-    );
-    assert.equal(worktreeMutation.matched, true, "observer must trigger while disposable tree exists");
-    assert.equal(worktreeMutation.cliResult.status, 2);
-    const wtMutReport = parseCliJson(worktreeMutation.cliResult);
-    assertRunReport(wtMutReport, "tool-error");
-    assert.ok(wtMutReport.diagnostics.some((d) => d.code === "INPUT_CHANGED"));
-    assert.deepEqual(worktreeMutation.remainingEntries, []);
+    // 1. Mid-run worktree mutation during worktree mode -> INPUT_CHANGED / exit 2
+    await withTempDir("t2-iso-wt-", async (rawTmp) => {
+      const isolatedTmp = realpathSync(rawTmp);
+      await wrapTsc(
+        repoRoot,
+        [
+          'const fs = require("node:fs");',
+          `fs.appendFileSync(${JSON.stringify(path.join(repoRoot, "src/app.ts"))}, "\\nexport const mutated = 1;\\n");`,
+        ].join("\n")
+      );
+      const res = await runCliAsync(defaultCliArgs(repoRoot, { target: "worktree", scopes: ["app"] }), {
+        env: { TMPDIR: isolatedTmp },
+      });
+      assert.equal(res.status, 2, res.stderr);
+      const report = parseCliJson(res);
+      assertRunReport(report, "tool-error");
+      assert.ok(report.diagnostics.some((d) => d.code === "INPUT_CHANGED"));
+      assert.deepEqual(readdirSync(isolatedTmp), []);
+    });
 
-    // Reset worktree and test mid-run mutation in index mode
+    // Reset worktree
     git(repoRoot, "checkout", "--", "src/app.ts");
-    const indexMutation = await runCliWithDisposableObserver(
-      defaultCliArgs(repoRoot, { target: "index" }),
-      {
-        predicate: (childDir) => existsSync(path.join(childDir, "node_modules", "typescript", "lib", "typescript.js")),
-        onMatch: () => {
-          execFileSync("node", [
-            "-e",
-            `require("node:fs").writeFileSync(${JSON.stringify(path.join(repoRoot, "src/staged-mid-run.ts"))}, "export const mid = 1;\\n")`,
-          ]);
-          git(repoRoot, "add", "src/staged-mid-run.ts");
-        },
-      }
-    );
-    assert.equal(indexMutation.matched, true, "observer must trigger while disposable tree exists");
-    assert.equal(indexMutation.cliResult.status, 2);
-    const idxMutReport = parseCliJson(indexMutation.cliResult);
-    assertRunReport(idxMutReport, "tool-error");
-    assert.ok(idxMutReport.diagnostics.some((d) => d.code === "INPUT_CHANGED"));
-    assert.deepEqual(indexMutation.remainingEntries, []);
+
+    // 2. Mid-run index mutation during clean index mode -> INPUT_CHANGED / exit 2
+    await withTempDir("t2-iso-idx-", async (rawTmp) => {
+      const isolatedTmp = realpathSync(rawTmp);
+      await wrapTsc(
+        repoRoot,
+        [
+          'const fs = require("node:fs");',
+          'const { execFileSync } = require("node:child_process");',
+          `const repoRoot = ${JSON.stringify(repoRoot)};`,
+          `const filePath = ${JSON.stringify(path.join(repoRoot, "src/staged-mid-run.ts"))};`,
+          'if (!fs.existsSync(filePath)) {',
+          '  fs.writeFileSync(filePath, "export const mid = 1;\\n");',
+          '  execFileSync("git", ["add", "src/staged-mid-run.ts"], { cwd: repoRoot });',
+          '}',
+        ].join("\n")
+      );
+      const res = await runCliAsync(defaultCliArgs(repoRoot, { target: "index", scopes: ["app"] }), {
+        env: { TMPDIR: isolatedTmp },
+      });
+      assert.equal(res.status, 2, res.stderr);
+      const report = parseCliJson(res);
+      assertRunReport(report, "tool-error");
+      assert.ok(report.diagnostics.some((d) => d.code === "INPUT_CHANGED"));
+      assert.deepEqual(readdirSync(isolatedTmp), []);
+    });
+
+    // Reset index & remove mid-run file
+    git(repoRoot, "rm", "-f", "src/staged-mid-run.ts");
+
+    // 3. Mid-run worktree mutation during clean index mode -> exit 2 (INPUT_CHANGED / WORKTREE_MISMATCH)
+    await withTempDir("t2-iso-idx-wt-", async (rawTmp) => {
+      const isolatedTmp = realpathSync(rawTmp);
+      await wrapTsc(
+        repoRoot,
+        [
+          'const fs = require("node:fs");',
+          `fs.appendFileSync(${JSON.stringify(path.join(repoRoot, "src/app.ts"))}, "\\nexport const wtDirtyInIdx = 1;\\n");`,
+        ].join("\n")
+      );
+      const res = await runCliAsync(defaultCliArgs(repoRoot, { target: "index", scopes: ["app"] }), {
+        env: { TMPDIR: isolatedTmp },
+      });
+      assert.equal(res.status, 2, res.stderr);
+      const report = parseCliJson(res);
+      assertRunReport(report, "tool-error");
+      assert.ok(allDiagnostics(report).some((d) => ["INPUT_CHANGED", "WORKTREE_MISMATCH"].includes(d.code)));
+      assert.deepEqual(readdirSync(isolatedTmp), []);
+    });
+
+    git(repoRoot, "checkout", "--", "src/app.ts");
+
+    // 4. Mid-run worktree mutation during clean commit mode -> exit 2 (INPUT_CHANGED / WORKTREE_MISMATCH)
+    await withTempDir("t2-iso-commit-wt-", async (rawTmp) => {
+      const isolatedTmp = realpathSync(rawTmp);
+      await wrapTsc(
+        repoRoot,
+        [
+          'const fs = require("node:fs");',
+          `fs.appendFileSync(${JSON.stringify(path.join(repoRoot, "src/app.ts"))}, "\\nexport const wtDirtyInCommit = 1;\\n");`,
+        ].join("\n")
+      );
+      const res = await runCliAsync(defaultCliArgs(repoRoot, { target: headSha, base: headSha, scopes: ["app"] }), {
+        env: { TMPDIR: isolatedTmp },
+      });
+      assert.equal(res.status, 2, res.stderr);
+      const report = parseCliJson(res);
+      assertRunReport(report, "tool-error");
+      assert.ok(allDiagnostics(report).some((d) => ["INPUT_CHANGED", "WORKTREE_MISMATCH"].includes(d.code)));
+      assert.deepEqual(readdirSync(isolatedTmp), []);
+    });
+
+    await restoreTsc(repoRoot);
   });
 });
 
-test("T2-05 fails closed with exit 2 on invalid args/policy, Git edge states, missing cache/lock, unsupported layouts, and skipped lifecycle scripts", async () => {
+test("T2-05 / P0B-01 fails closed with exit 2 on removed prepareDependencies flags/options, invalid args/policy, and Git edge states", async () => {
   // Missing base in commit mode, nonexistent commit SHA
   await withConsumerRepo(async ({ repoRoot, headSha }) => {
     const noBaseRes = await runCliAsync(defaultCliArgs(repoRoot, { target: headSha }));
@@ -668,7 +810,7 @@ test("T2-05 fails closed with exit 2 on invalid args/policy, Git edge states, mi
       assert.equal(res.status, 2);
       assertRunReport(parseCliJson(res), "tool-error", { expectSnapshot: false });
     });
-  });
+  }, { copyTypescript: false });
 
   // Unmerged index conflict
   await withConsumerRepo(async ({ repoRoot }) => {
@@ -701,149 +843,14 @@ test("T2-05 fails closed with exit 2 on invalid args/policy, Git edge states, mi
     }
   }, { initialCommit: false });
 
-  // Missing offline tarball in store + poison repoRoot node_modules must fail closed with no fallback
-  const uncachedLock = `lockfileVersion: '9.0'
-
-settings:
-  autoInstallPeers: true
-  excludeLinksFromLockfile: false
-
-importers:
-
-  .:
-    devDependencies:
-      '@tauruswood/uncached-offline-fixture':
-        specifier: 0.0.0-offline-missing
-        version: 0.0.0-offline-missing
-      typescript:
-        specifier: 5.5.4
-        version: 5.5.4
-
-packages:
-
-  '@tauruswood/uncached-offline-fixture@0.0.0-offline-missing':
-    resolution: {integrity: sha512-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==}
-
-  typescript@5.5.4:
-    resolution: {integrity: sha512-Mtq29sKDAEYP7aljRgtPOpTvOfbwRWlS6dPRzwjdE+C0R4brX/GUyhHSecbHMFLNBLcJIPt9nl9yG5TZ1weH+Q==}
-    engines: {node: '>=14.17'}
-    hasBin: true
-
-snapshots:
-
-  '@tauruswood/uncached-offline-fixture@0.0.0-offline-missing': {}
-
-  typescript@5.5.4: {}
-`;
-  await withConsumerRepo(
-    {
-      "package.json": JSON.stringify({
-        name: "snapshot-consumer-fixture",
-        private: true,
-        type: "module",
-        packageManager: "pnpm@10.6.5",
-        devDependencies: {
-          typescript: "5.5.4",
-          "@tauruswood/uncached-offline-fixture": "0.0.0-offline-missing",
-        },
-      }, null, 2),
-      "pnpm-lock.yaml": uncachedLock,
-    },
-    async ({ repoRoot }) => {
-      // Untracked local node_modules must never be used as a fallback
-      await applyFiles(repoRoot, {
-        "node_modules/typescript/package.json": '{"name":"typescript","version":"5.5.4"}\n',
-        "node_modules/typescript/bin/tsc": "#!/usr/bin/env node\nprocess.exit(0);\n",
-      });
-      const res = await runCliAsync(defaultCliArgs(repoRoot, { target: "worktree" }));
-      assert.equal(res.status, 2);
-      const report = parseCliJson(res);
-      assertRunReport(report, "tool-error", { expectSnapshot: false });
-      assert.ok(report.diagnostics.some((d) => d.code === "DEPENDENCY_PREPARATION_FAILED"));
-    }
-  );
-
-  // Broken lockfile
-  await withConsumerRepo(
-    {
-      "pnpm-lock.yaml": "lockfileVersion: '9.0'\nimporters:\n  .:\n    devDependencies:\n      typescript:\n        specifier: 9.9.9\n        version: 9.9.9\n",
-    },
-    async ({ repoRoot }) => {
-      const res = await runCliAsync(defaultCliArgs(repoRoot, { target: "worktree" }));
-      assert.equal(res.status, 2);
-      const report = parseCliJson(res);
-      assertRunReport(report, "tool-error", { expectSnapshot: false });
-      assert.ok(report.diagnostics.some((d) => d.code === "DEPENDENCY_PREPARATION_FAILED"));
-    }
-  );
-
-  // Unsupported dependency layouts
-  const unsupportedLayouts = [
-    ["pnpm-workspace.yaml", { "pnpm-workspace.yaml": "packages:\n  - 'packages/*'\n" }],
-    ["workspace protocol", { "package.json": JSON.stringify({ name: "x", private: true, packageManager: "pnpm@10.6.5", devDependencies: { typescript: "5.5.4", localpkg: "workspace:*" } }, null, 2) }],
-    ["link protocol", { "package.json": JSON.stringify({ name: "x", private: true, packageManager: "pnpm@10.6.5", devDependencies: { typescript: "5.5.4", localpkg: "link:../other" } }, null, 2) }],
-    ["file protocol", { "package.json": JSON.stringify({ name: "x", private: true, packageManager: "pnpm@10.6.5", devDependencies: { typescript: "5.5.4", localpkg: "file:../other" } }, null, 2) }],
-    ["pnpmfile hook", { ".pnpmfile.cjs": "module.exports = { hooks: {} };\n" }],
-    ["external modules-dir", { ".npmrc": "modules-dir=../external-modules\n" }],
-  ];
-  for (const [label, files] of unsupportedLayouts) {
-    await withConsumerRepo(files, async ({ repoRoot }) => {
-      const res = await runCliAsync(defaultCliArgs(repoRoot, { target: "worktree" }));
-      assert.equal(res.status, 2, label);
-      const report = parseCliJson(res);
-      assertRunReport(report, "tool-error", { expectSnapshot: false });
-      assert.ok(report.diagnostics.some((d) => d.code === "UNSUPPORTED_DEPENDENCY_LAYOUT"), label);
-    });
-  }
-
-  // Lifecycle-required missing build artifact (--ignore-scripts does not execute prepare)
-  await withConsumerRepo(
-    {
-      "package.json": JSON.stringify({
-        name: "snapshot-consumer-fixture",
-        private: true,
-        type: "module",
-        packageManager: "pnpm@10.6.5",
-        scripts: {
-          prepare: "node scripts/gen.mjs",
-        },
-        devDependencies: {
-          typescript: "5.5.4",
-        },
-      }, null, 2),
-      "scripts/gen.mjs": [
-        'import { writeFileSync } from "node:fs";',
-        'writeFileSync("src/generated.ts", "export const generated = 1;\\n");',
-        'writeFileSync(".prepare-executed", "yes\\n");',
-      ].join("\n") + "\n",
-      "tsconfig.app.json": JSON.stringify({
-        compilerOptions: {
-          noEmit: true,
-          strict: true,
-          target: "ES2022",
-          module: "NodeNext",
-          moduleResolution: "NodeNext",
-        },
-        files: ["src/app.ts", "src/generated.ts"],
-      }, null, 2),
-    },
-    async ({ repoRoot }) => {
-      const res = await runCliAsync(defaultCliArgs(repoRoot, { target: "worktree", scopes: ["app"] }));
-      assert.equal(res.status, 2);
-      const report = parseCliJson(res);
-      assertRunReport(report, "tool-error", { expectSnapshot: false });
-      assert.equal(existsSync(path.join(repoRoot, "src/generated.ts")), false);
-      assert.equal(existsSync(path.join(repoRoot, ".prepare-executed")), false);
-    }
-  );
-
-  // Invalid CLI / RunOptions / policy inputs
+  // P0B-01: removed --prepare-dependencies / options.prepareDependencies and invalid CLI/policy inputs
   await withConsumerRepo(async ({ repoRoot }) => {
     const invalidCliCases = [
-      ["missing repo", ["--target", "worktree", "--policy", "quality-policy.json", "--checks", "typecheck", "--prepare-dependencies", "offline-install", "--format", "json"]],
+      ["missing repo", ["--target", "worktree", "--policy", "quality-policy.json", "--checks", "typecheck", "--format", "json"]],
       ["unknown flag", [...defaultCliArgs(repoRoot), "--update-baseline"]],
-      ["none with typecheck", defaultCliArgs(repoRoot, { prepareDependencies: "none" })],
-      ["non-default scopes without typecheck", defaultCliArgs(repoRoot, { checks: ["expressions"], scopes: ["app"], prepareDependencies: "none" })],
+      ["removed --prepare-dependencies none", [...defaultCliArgs(repoRoot), "--prepare-dependencies", "none"]],
+      ["removed --prepare-dependencies offline-install", [...defaultCliArgs(repoRoot), "--prepare-dependencies", "offline-install"]],
+      ["non-default scopes without typecheck", defaultCliArgs(repoRoot, { checks: ["expressions"], scopes: ["app"] })],
       ["policy path escape", defaultCliArgs(repoRoot, { policyPath: "../outside.json" })],
       ["missing policy file", defaultCliArgs(repoRoot, { policyPath: "missing-policy.json" })],
       ["duplicate checks", defaultCliArgs(repoRoot, { checks: ["typecheck", "typecheck"] })],
@@ -856,7 +863,25 @@ snapshots:
       const report = parseCliJson(res);
       assertRunReport(report, "tool-error", { expectSnapshot: false });
       assert.ok(res.stderr.trim().length > 0, `${label} should emit human hint to stderr`);
+      if (label.startsWith("removed --prepare-dependencies")) {
+        assert.ok(report.diagnostics.some((d) => d.code === "INVALID_ARGUMENT"), label);
+      }
     }
+
+    // API rejection of options.prepareDependencies
+    for (const prepValue of ["none", "offline-install"]) {
+      const report = await runChecks({
+        ...defaultRunOptions(repoRoot),
+        prepareDependencies: prepValue,
+      });
+      assertRunReport(report, "tool-error", { expectSnapshot: false });
+      assert.ok(report.diagnostics.some((d) => d.code === "INVALID_ARGUMENT"), `prepareDependencies=${prepValue}`);
+    }
+
+    // Normal call without prepareDependencies passes
+    const normalRes = await runCliAsync(defaultCliArgs(repoRoot));
+    assert.equal(normalRes.status, 0, normalRes.stderr);
+    assertRunReport(parseCliJson(normalRes), "pass");
 
     // Invalid JSON in policy file
     await writeFile(path.join(repoRoot, "quality-policy.json"), "{ invalid json");
@@ -866,30 +891,11 @@ snapshots:
     assertRunReport(badPolicyReport, "tool-error", { expectSnapshot: false });
     assert.ok(badPolicyReport.diagnostics.some((d) => d.code === "INVALID_POLICY"));
   });
-
-  // Wrong packageManager version
-  await withConsumerRepo(
-    {
-      "package.json": JSON.stringify({
-        name: "snapshot-consumer-fixture",
-        private: true,
-        type: "module",
-        packageManager: "pnpm@9.0.0",
-        devDependencies: { typescript: "5.5.4" },
-      }, null, 2),
-    },
-    async ({ repoRoot }) => {
-      const res = await runCliAsync(defaultCliArgs(repoRoot));
-      assert.equal(res.status, 2);
-      assertRunReport(parseCliJson(res), "tool-error", { expectSnapshot: false });
-    }
-  );
 });
 
-test("T2-06 shares one session across scopes, rejects unimplemented checks, overrides pass on cleanup failure, and preserves repoRoot", async () => {
+test("T2-06 shares one session across scopes, overrides pass on cleanup failure deterministically, and preserves repoRoot manifests", async () => {
   await withConsumerRepo(
     {
-      "assets/locked/keep.txt": "keep-me\n",
       "quality-policy.json": JSON.stringify({
         version: 1,
         typecheck: {
@@ -910,19 +916,49 @@ test("T2-06 shares one session across scopes, rejects unimplemented checks, over
       const beforePkg = await readFile(path.join(repoRoot, "package.json"));
       const beforeLock = await readFile(path.join(repoRoot, "pnpm-lock.yaml"));
 
-      // Multi-scope session shares one disposable root and matches 'all' identity & policyHash
-      const multiObserved = await runCliWithDisposableObserver(
-        defaultCliArgs(repoRoot, { target: "worktree", scopes: ["app", "test"] }),
-        {
-          predicate: (childDir) => existsSync(path.join(childDir, "node_modules", "typescript", "lib", "typescript.js")),
-          onMatch: () => {},
-        }
-      );
-      assert.equal(multiObserved.cliResult.status, 0);
-      const multiReport = parseCliJson(multiObserved.cliResult);
+      // Multi-scope session shares one lightweight session dir without mirroring node_modules
+      let multiReport;
+      await withTempDir("t2-isolated-tmp-", async (rawTmp) => {
+        const isolatedTmp = realpathSync(rawTmp);
+        await withTempDir("t2-session-log-", async (logDir) => {
+          const logPath = path.join(logDir, "session.log");
+          await wrapTsc(
+            repoRoot,
+            [
+              'const fs = require("node:fs");',
+              'const path = require("node:path");',
+              `const logPath = ${JSON.stringify(logPath)};`,
+              'const tmp = process.env.TMPDIR;',
+              'const entries = fs.readdirSync(tmp).filter((name) => name.startsWith("js-quality-harness-")).map((name) => ({',
+              '  name,',
+              '  hasNodeModules: fs.existsSync(path.join(tmp, name, "node_modules")),',
+              '}));',
+              'fs.appendFileSync(logPath, JSON.stringify({ entries }) + "\\n");',
+            ].join("\n")
+          );
+          try {
+            const multiCli = await runCliAsync(defaultCliArgs(repoRoot, { target: "worktree", scopes: ["app", "test"] }), {
+              env: { TMPDIR: isolatedTmp },
+            });
+            assert.equal(multiCli.status, 0, multiCli.stderr);
+            assert.deepEqual(readdirSync(isolatedTmp), []);
+            const records = readFileSync(logPath, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+            assert.equal(records.length, 2);
+            const names = new Set();
+            for (const rec of records) {
+              assert.equal(rec.entries.length, 1);
+              assert.equal(rec.entries[0].hasNodeModules, false);
+              names.add(rec.entries[0].name);
+            }
+            assert.equal(names.size, 1, "both scopes must share one session dir");
+            multiReport = parseCliJson(multiCli);
+          } finally {
+            await restoreTsc(repoRoot);
+          }
+        });
+      });
+
       assertRunReport(multiReport, "pass");
-      assert.equal(multiObserved.seenDirs.length, 1, "dependencies must be prepared once in a single disposable session dir");
-      assert.deepEqual(multiObserved.remainingEntries, []);
       assert.equal(multiReport.checks.length, 1);
       assert.equal(multiReport.checks[0].id, "typecheck");
       assert.equal(multiReport.checks[0].filesExamined, null);
@@ -937,48 +973,47 @@ test("T2-06 shares one session across scopes, rejects unimplemented checks, over
       assert.equal(allScopesReport.snapshot.targetIdentity, multiReport.snapshot.targetIdentity);
       assert.equal(allScopesReport.snapshot.policyHash, multiReport.snapshot.policyHash);
 
-      // Unimplemented checks fail closed with UNSUPPORTED_CHECK / exit 2 before their module exists,
-      // and must pass cleanly on this fixture once implemented in T3/T4.
-      const hasExpressions = existsSync(path.join(packageRoot, "src", "expressions", "check-expressions.mjs"));
-      const hasParameters = existsSync(path.join(packageRoot, "src", "parameters", "check-parameters.mjs"));
-      for (const [checks, prep, isSupported] of [
-        [["expressions"], "none", hasExpressions],
-        [["parameters"], "none", hasParameters],
-        [["typecheck", "expressions"], "offline-install", hasExpressions],
-      ]) {
-        const res = await runCliAsync(defaultCliArgs(repoRoot, { checks, prepareDependencies: prep }));
-        const report = parseCliJson(res);
-        if (!isSupported) {
-          assert.equal(res.status, 2, checks.join(","));
-          assertRunReport(report, "tool-error", { expectSnapshot: false });
-          const allDiags = [...report.diagnostics, ...report.checks.flatMap((c) => c.diagnostics)];
-          assert.ok(allDiags.some((d) => d.code === "UNSUPPORTED_CHECK"), checks.join(","));
-        } else {
-          assert.equal(res.status, 0, checks.join(","));
-          assertRunReport(report, "pass");
-        }
+      // Single and combined checks all pass without prepareDependencies
+      for (const checks of [["expressions"], ["parameters"], ["typecheck", "expressions"]]) {
+        const res = await runCliAsync(defaultCliArgs(repoRoot, { checks }));
+        assert.equal(res.status, 0, `${checks.join(",")}: ${res.stderr}`);
+        assertRunReport(parseCliJson(res), "pass");
       }
 
-      // Cleanup failure overrides pass to CLEANUP_FAILED / exit 2
-      const cleanupFailure = await runCliWithDisposableObserver(
-        defaultCliArgs(repoRoot, { target: "worktree", scopes: ["app"] }),
-        {
-          predicate: (childDir) =>
-            existsSync(path.join(childDir, "node_modules", "typescript", "lib", "typescript.js")) &&
-            existsSync(path.join(childDir, "assets", "locked", "keep.txt")),
-          onMatch: (childDir) => {
-            chmodSync(path.join(childDir, "assets", "locked"), 0o555);
-          },
-        }
-      );
-      assert.equal(cleanupFailure.matched, true, "observer must chmod disposable subdir mid-run");
-      assert.equal(cleanupFailure.cliResult.status, 2);
-      const cleanupReport = parseCliJson(cleanupFailure.cliResult);
-      assertRunReport(cleanupReport, "tool-error");
-      assert.ok(cleanupReport.diagnostics.some((d) => d.code === "CLEANUP_FAILED"));
+      // Deterministic cleanup failure overrides pass to CLEANUP_FAILED / exit 2
+      await withTempDir("t2-cleanup-tmp-", async (rawTmp) => {
+        const isolatedTmp = realpathSync(rawTmp);
+        await withTempDir("t2-cleanup-marker-", async (markerDir) => {
+          const markerPath = path.join(markerDir, "locked.txt");
+          await wrapTsc(
+            repoRoot,
+            [
+              'const fs = require("node:fs");',
+              'const path = require("node:path");',
+              'const tmp = process.env.TMPDIR;',
+              'const dirs = fs.readdirSync(tmp).filter((name) => name.startsWith("js-quality-harness-"));',
+              'if (dirs.length !== 1) { process.stderr.write("EXPECTED_ONE_SESSION_DIR\\n"); process.exit(3); }',
+              'const lockedDir = path.join(tmp, dirs[0], "locked-sub");',
+              'fs.mkdirSync(lockedDir, { recursive: true });',
+              'fs.writeFileSync(path.join(lockedDir, "keep.txt"), "keep-me\\n");',
+              'fs.chmodSync(lockedDir, 0o555);',
+              `fs.writeFileSync(${JSON.stringify(markerPath)}, lockedDir);`,
+            ].join("\n")
+          );
+          const cleanupCli = await runCliAsync(defaultCliArgs(repoRoot, { target: "worktree", scopes: ["app"] }), {
+            env: { TMPDIR: isolatedTmp },
+          });
+          assert.equal(existsSync(markerPath), true, "wrapper must have locked session subdir");
+          assert.equal(cleanupCli.status, 2, cleanupCli.stderr);
+          const cleanupReport = parseCliJson(cleanupCli);
+          assertRunReport(cleanupReport, "tool-error");
+          assert.ok(cleanupReport.diagnostics.some((d) => d.code === "CLEANUP_FAILED"));
+        });
+      });
 
-      // Original repoRoot files, absence of node_modules, and git index remain untouched
-      assert.equal(existsSync(path.join(repoRoot, "node_modules")), false);
+      await restoreTsc(repoRoot);
+
+      // Original repoRoot manifests and git index remain untouched
       assert.equal(git(repoRoot, "status", "--porcelain"), beforeStatus);
       assert.equal(git(repoRoot, "ls-files", "--stage"), beforeStage);
       assert.deepEqual(await readFile(path.join(repoRoot, "package.json")), beforePkg);
@@ -987,7 +1022,7 @@ test("T2-06 shares one session across scopes, rejects unimplemented checks, over
   );
 });
 
-test("T2-07 isolates composite build artifacts and consumer typescript resolution to the disposable tree", async () => {
+test("T2-07 allows ignored composite build artifacts in consumer repo, isolates expressions/parameters from ignored files, and never falls back to harness typescript", async () => {
   await withConsumerRepo(
     {
       "tsconfig.app.json": JSON.stringify({
@@ -1004,53 +1039,191 @@ test("T2-07 isolates composite build artifacts and consumer typescript resolutio
         },
         include: ["src/**/*.ts"],
       }, null, 2),
+      "quality-policy.json": JSON.stringify({
+        version: 1,
+        typecheck: {
+          baseline: null,
+          timeoutMs: 60_000,
+          scopes: { app: ["-p", "tsconfig.app.json"] },
+        },
+        expressions: [{ rule: "no-nested-ternary", mode: "full-file", files: ["**/*.ts"], ignores: [] }],
+        parameters: { files: ["**/*.ts"], ignores: [], limit: 4 },
+      }, null, 2),
     },
     async ({ repoRoot }) => {
-      // Plant an untracked poison node_modules/typescript in repoRoot to ensure isolation
-      await applyFiles(repoRoot, {
-        "node_modules/typescript/package.json": '{"name":"typescript","version":"0.0.0-poison"}\n',
-        "node_modules/typescript/bin/tsc": '#!/usr/bin/env node\nprocess.stderr.write("POISON_REPO_ROOT\\n");\nprocess.exit(3);\n',
-      });
-
+      const beforeStatus = git(repoRoot, "status", "--porcelain");
       const beforePkg = await readFile(path.join(repoRoot, "package.json"));
       const beforeLock = await readFile(path.join(repoRoot, "pnpm-lock.yaml"));
-      const beforeStatus = git(repoRoot, "status", "--porcelain");
 
-      let observedTsRealpath = null;
-      let observedDisposableRoot = null;
-      let disposablePkg = null;
-      let disposableLock = null;
+      const identityBefore = (await runChecks(defaultRunOptions(repoRoot, { checks: ["expressions"] }))).snapshot.targetIdentity;
 
-      const observed = await runCliWithDisposableObserver(
-        defaultCliArgs(repoRoot, { target: "worktree", scopes: ["app"] }),
-        {
-          predicate: (childDir) => existsSync(path.join(childDir, "node_modules", "typescript", "lib", "typescript.js")),
-          onMatch: (childDir) => {
-            observedDisposableRoot = realpathSync(childDir);
-            observedTsRealpath = realpathSync(path.join(childDir, "node_modules", "typescript", "lib", "typescript.js"));
-            disposablePkg = readFileSync(path.join(childDir, "package.json"));
-            disposableLock = readFileSync(path.join(childDir, "pnpm-lock.yaml"));
-          },
-        }
-      );
+      await withTempDir("t2-resolve-log-", async (logDir) => {
+        const logPath = path.join(logDir, "resolved.txt");
+        await wrapTsc(
+          repoRoot,
+          [
+            'const fs = require("node:fs");',
+            `fs.writeFileSync(${JSON.stringify(logPath)}, require.resolve("typescript/lib/typescript.js"));`,
+          ].join("\n")
+        );
+        const res = await runCliAsync(defaultCliArgs(repoRoot, { target: "worktree", scopes: ["app"] }));
+        assert.equal(res.status, 0, res.stderr);
+        assertRunReport(parseCliJson(res), "pass");
 
-      assert.equal(observed.cliResult.status, 0);
-      assertRunReport(parseCliJson(observed.cliResult), "pass");
-      assert.equal(observed.matched, true, "disposable node_modules/typescript must be observable during run");
+        const resolvedTs = realpathSync(readFileSync(logPath, "utf8").trim());
+        assert.ok(resolvedTs.startsWith(path.join(realpathSync(repoRoot), "node_modules", "typescript") + path.sep));
+        assert.equal(resolvedTs.startsWith(realpathSync(packageRoot) + path.sep), false);
+      });
 
-      assert.ok(observedTsRealpath.startsWith(path.join(observedDisposableRoot, "node_modules") + path.sep));
-      assert.equal(observedTsRealpath.startsWith(realpathSync(repoRoot) + path.sep), false);
-      assert.equal(observedTsRealpath.startsWith(realpathSync(packageRoot) + path.sep), false);
-
-      assert.deepEqual(disposablePkg, beforePkg);
-      assert.deepEqual(disposableLock, beforeLock);
+      // Composite build artifacts exist and are .gitignore'd (git status & targetIdentity unchanged)
+      assert.equal(existsSync(path.join(repoRoot, ".cache/build.tsbuildinfo")), true);
+      assert.equal(existsSync(path.join(repoRoot, "dist")), true);
+      assert.equal(git(repoRoot, "status", "--porcelain"), beforeStatus);
       assert.deepEqual(await readFile(path.join(repoRoot, "package.json")), beforePkg);
       assert.deepEqual(await readFile(path.join(repoRoot, "pnpm-lock.yaml")), beforeLock);
-      assert.equal(git(repoRoot, "status", "--porcelain"), beforeStatus);
 
-      assert.equal(existsSync(path.join(repoRoot, ".cache")), false);
-      assert.equal(existsSync(path.join(repoRoot, "dist")), false);
-      assert.deepEqual(observed.remainingEntries, [], "disposable tree and composite build artifacts must be removed");
+      // Plant violating .gitignore'd generated file; expressions/parameters must never read it
+      await applyFiles(repoRoot, {
+        "dist/generated-bad.ts": [
+          "export const bad = (a: boolean, b: boolean) => a ? 1 : b ? 2 : 3;",
+          "export function six(a: number, b: number, c: number, d: number, e: number, f: number) { return a + b + c + d + e + f; }",
+          "",
+        ].join("\n"),
+      });
+      const exprParamReport = await runChecks(defaultRunOptions(repoRoot, { checks: ["expressions", "parameters"] }));
+      assertRunReport(exprParamReport, "pass");
+      assert.equal(exprParamReport.snapshot.targetIdentity, identityBefore);
+
+      // Removing consumer node_modules/typescript must fail closed with DEPENDENCY_PREPARATION_FAILED (no harness fallback)
+      await rm(path.join(repoRoot, "node_modules/typescript"), { recursive: true, force: true });
+      const missingRes = await runCliAsync(defaultCliArgs(repoRoot, { target: "worktree", scopes: ["app"] }));
+      assert.equal(missingRes.status, 2, missingRes.stderr);
+      const missingReport = parseCliJson(missingRes);
+      assertRunReport(missingReport, "tool-error");
+      assert.ok(allDiagnostics(missingReport).some((d) => d.code === "DEPENDENCY_PREPARATION_FAILED"));
     }
+  );
+});
+
+test("P0B-03 supports Monorepo workspace with subpackage typescript, ignored dist/generated types, --noEmit, and blocks escapes", async () => {
+  await withConsumerRepo(
+    {
+      ".gitignore": "node_modules/\ndist/\n.cache/\npackages/db/src/generated/\n*.tsbuildinfo\n",
+      "pnpm-workspace.yaml": "packages:\n  - 'packages/*'\n",
+      "package.json": JSON.stringify({
+        name: "monorepo-fixture",
+        private: true,
+        type: "module",
+        dependencies: {
+          "@mono/shared": "workspace:*",
+        },
+      }, null, 2),
+      "packages/shared/package.json": JSON.stringify({
+        name: "@mono/shared",
+        version: "1.0.0",
+        type: "module",
+        exports: {
+          ".": {
+            types: "./dist/index.d.ts",
+            default: "./dist/index.js",
+          },
+        },
+      }, null, 2),
+      "packages/app/package.json": JSON.stringify({
+        name: "@mono/app",
+        version: "1.0.0",
+        type: "module",
+        dependencies: {
+          "@mono/shared": "workspace:*",
+          "@mono/db": "workspace:*",
+        },
+        devDependencies: {
+          typescript: "5.9.3",
+        },
+      }, null, 2),
+      "packages/app/tsconfig.json": JSON.stringify({
+        compilerOptions: {
+          strict: true,
+          target: "ES2022",
+          module: "NodeNext",
+          moduleResolution: "NodeNext",
+          outDir: "./dist",
+          rootDir: "./src",
+          baseUrl: ".",
+          paths: {
+            "@mono/shared": ["../shared/dist/index.d.ts"],
+            "@mono/db-client": ["../db/src/generated/client.d.ts"],
+          },
+        },
+        include: ["src/**/*.ts"],
+      }, null, 2),
+      "packages/app/src/index.ts": [
+        'import { sharedValue } from "@mono/shared";',
+        'import type { GeneratedClient } from "@mono/db-client";',
+        'import type { PrismaUser } from "@prisma/client";',
+        "export function describe(client: GeneratedClient, user: PrismaUser): string {",
+        "  return `${sharedValue}:${client.name}:${user.id}`;",
+        "}",
+        "",
+      ].join("\n"),
+      "quality-policy.json": JSON.stringify({
+        version: 1,
+        typecheck: {
+          baseline: null,
+          timeoutMs: 60_000,
+          scopes: {
+            app: ["-p", "packages/app/tsconfig.json", "--noEmit"],
+          },
+        },
+        expressions: [],
+        parameters: null,
+      }, null, 2),
+    },
+    async ({ repoRoot, headSha }) => {
+      // Confirm NO root node_modules/typescript exists
+      assert.equal(existsSync(path.join(repoRoot, "node_modules")), false);
+
+      // Patch subpackage TypeScript version to 5.9.3
+      const manifestPath = path.join(repoRoot, "packages/app/node_modules/typescript/package.json");
+      const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
+      manifest.version = "5.9.3";
+      await writeFile(manifestPath, JSON.stringify(manifest, null, 2));
+
+      // Create .gitignore'd pre-built workspace dist + generated DB/Prisma types
+      await applyFiles(repoRoot, {
+        "packages/shared/dist/index.d.ts": "export declare const sharedValue: string;\n",
+        "packages/shared/dist/index.js": 'export const sharedValue = "ok";\n',
+        "packages/db/src/generated/client.d.ts": "export interface GeneratedClient { name: string; }\n",
+        "packages/app/node_modules/@prisma/client/package.json": JSON.stringify({ name: "@prisma/client", types: "./index.d.ts" }),
+        "packages/app/node_modules/@prisma/client/index.d.ts": "export interface PrismaUser { id: string; }\n",
+      });
+
+      // Worktree passes and does not emit packages/app/dist
+      const wtCli = await runCliAsync(defaultCliArgs(repoRoot, { target: "worktree", scopes: ["app"] }));
+      assert.equal(wtCli.status, 0, wtCli.stderr);
+      assertRunReport(parseCliJson(wtCli), "pass");
+      assert.equal(existsSync(path.join(repoRoot, "packages/app/dist")), false);
+
+      // Clean commit target also passes
+      const commitCli = await runCliAsync(defaultCliArgs(repoRoot, { target: headSha, base: headSha, scopes: ["app"] }));
+      assert.equal(commitCli.status, 0, commitCli.stderr);
+      assertRunReport(parseCliJson(commitCli), "pass");
+      assert.equal(existsSync(path.join(repoRoot, "packages/app/dist")), false);
+
+      // Replace subpackage typescript with an escaping symlink -> exit 2
+      await withTempDir("t2-outside-mono-ts-", async (outsideDir) => {
+        const outsideTs = path.join(outsideDir, "typescript");
+        await cp(testTypescript, outsideTs, { recursive: true, dereference: true });
+        await rm(path.join(repoRoot, "packages/app/node_modules/typescript"), { recursive: true, force: true });
+        await symlink(outsideTs, path.join(repoRoot, "packages/app/node_modules/typescript"));
+
+        const escapeCli = await runCliAsync(defaultCliArgs(repoRoot, { target: "worktree", scopes: ["app"] }));
+        assert.equal(escapeCli.status, 2, escapeCli.stderr);
+        const escapeReport = parseCliJson(escapeCli);
+        assertRunReport(escapeReport, "tool-error");
+        assert.ok(allDiagnostics(escapeReport).some((d) => ["DEPENDENCY_PREPARATION_FAILED", "CONFIG_ERROR"].includes(d.code)));
+      });
+    },
+    { copyTypescript: true, tsDest: "packages/app/node_modules/typescript" }
   );
 });

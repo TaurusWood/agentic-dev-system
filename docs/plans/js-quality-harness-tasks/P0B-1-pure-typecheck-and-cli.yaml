@@ -1,0 +1,162 @@
+# Phase 0B 任务包；DESIGN FREEZE 已建立（5f2d1542399091849468fca070f9d4427d6c6891）。
+task: "P0B-1"
+title: "剥离消费仓依赖安装、去版本硬编码并实现无版本 Monorepo typecheck 与目标一致性门禁"
+task_type: "feat"
+phase: "done"
+status: "done"
+
+repository:
+  full_name: "TaurusWood/agentic-dev-system"
+  branch: "feat/js-quality-harness-skill"
+base_revision: "5f2d1542399091849468fca070f9d4427d6c6891"
+
+product_contract:
+  repository: "TaurusWood/agentic-dev-system"
+  path: "docs/plans/js-quality-harness-plan-v1.md"
+  revision: "7baff293939348fec26cf4074b56f612700f38ba"
+
+technical_contract:
+  repository: "TaurusWood/agentic-dev-system"
+  path: "docs/plans/js-quality-harness-phase0b.md"
+  section: "全部（P0B-01 至 P0B-05）"
+  revision: "5f2d1542399091849468fca070f9d4427d6c6891"
+
+test_mode: "independent"
+test_rationale: "涉及删除依赖安装层、公开 CLI/API 破坏性收敛、Monorepo 编译器路径防逃逸与 index/commit 目标一致性 fail-closed 护栏，需独立更新并冻结测试合同再实施。"
+
+test_contract:
+  revision: "595af1df405a9d51a2aeafae53513c403fe9c924"
+  paths:
+    - "packages/js-quality-harness/tests/typecheck.test.mjs"
+    - "packages/js-quality-harness/tests/snapshot-session.test.mjs"
+    - "packages/js-quality-harness/tests/expressions.test.mjs"
+    - "packages/js-quality-harness/tests/parameters.test.mjs"
+    - "packages/js-quality-harness/tests/fixtures/snapshot/**"
+    - "packages/js-quality-harness/tests/fixtures/typecheck/**"
+  coverage:
+    - "P0B-01: removed --prepare-dependencies CLI flag and options.prepareDependencies API field; passing them fails closed with INVALID_ARGUMENT / exit 2"
+    - "P0B-02: TS 5.5.4 hardcoding removed (5.9.3 passes); missing typescript / bin/tsc / lib/typescript.js / invalid package.json / missing required API exports fail closed with DEPENDENCY_PREPARATION_FAILED / exit 2 (not CONFIG_ERROR); PROCESS_ERROR/OUTPUT_ERROR injection retained"
+    - "P0B-03: Monorepo workspace with pnpm-workspace.yaml, workspace:*, subpackage node_modules/typescript, ignored dist/generated/prisma types, and -p <relative.json> --noEmit passes in worktree & clean commit; escaping symlinks and invalid tsconfig paths fail closed with exit 2"
+    - "P0B-04: index partial staging keeps expressions/parameters snapshot-pure while typecheck returns WORKTREE_MISMATCH / exit 2; full staging passes; commit target passes on clean checkout and returns WORKTREE_MISMATCH on dirty worktree or non-HEAD commit"
+    - "P0B-05: Phase 0A invariants (T1-01..T1-08, T2-02..T2-07, T3-01..T3-06, T4-01..T4-07) retained without pnpm install, using deterministic bin/tsc wrappers for INPUT_CHANGED and CLEANUP_FAILED"
+
+applicable_standards:
+  - "docs/standards/engineering-principles.md"
+  - "docs/standards/failure-semantics.md"
+approved_exceptions: []
+
+depends_on: []
+
+read_scope:
+  - "AGENTS.md"
+  - "docs/plans/js-quality-harness-phase0.md"
+  - "docs/plans/js-quality-harness-phase0b.md"
+  - "skills/agentic-development/references/**"
+  - "packages/js-quality-harness/**"
+
+write_scope:
+  - "packages/js-quality-harness/src/cli.mjs"
+  - "packages/js-quality-harness/src/snapshot/**"
+  - "packages/js-quality-harness/src/typecheck/**"
+  - "packages/js-quality-harness/tests/typecheck.test.mjs"
+  - "packages/js-quality-harness/tests/snapshot-session.test.mjs"
+  - "packages/js-quality-harness/tests/expressions.test.mjs"
+  - "packages/js-quality-harness/tests/parameters.test.mjs"
+  - "packages/js-quality-harness/tests/fixtures/snapshot/**"
+  - "packages/js-quality-harness/tests/fixtures/typecheck/**"
+
+forbidden_scope:
+  - "skills/**"
+  - "prompts/**"
+  - "templates/**"
+  - "plugins/**"
+  - "docs/standards/**"
+  - "packages/js-quality-harness/package.json"
+  - "packages/js-quality-harness/pnpm-lock.yaml"
+  - "packages/js-quality-harness/src/expressions/**"
+  - "packages/js-quality-harness/src/parameters/**"
+  - "packages/js-quality-harness/src/syntax/**"
+
+change_impact:
+  affected_modules:
+    - "packages/js-quality-harness/src/cli.mjs"
+    - "packages/js-quality-harness/src/snapshot/prepare.mjs（删除）"
+    - "packages/js-quality-harness/src/snapshot/capture.mjs"
+    - "packages/js-quality-harness/src/snapshot/session.mjs"
+    - "packages/js-quality-harness/src/typecheck/inspect-project.mjs"
+    - "packages/js-quality-harness/src/typecheck/run-tsc.mjs"
+    - "packages/js-quality-harness/src/typecheck/check-types.mjs"
+  preserved_invariants:
+    - "RunReport JSON v1 schemaVersion 与退出码 0/1/2 语义不变"
+    - "quality-policy.json version: 1 兼容，且 expressions/parameters 仍严格只读 Git 捕获快照"
+    - "typecheck 配置预检、只读基线、禁 --update-baseline、严格进程与输出分类不变"
+    - "INPUT_CHANGED、CLEANUP_FAILED 与非法软链/submodule 阻断语义不变"
+  boundary_risks:
+    - "expressions.test.mjs 与 parameters.test.mjs 既有调用传入了 prepareDependencies，需同步移除该参数"
+    - "typecheck 直接在 repoRoot 运行时不得误删或污染 .gitignore 产物，且在 index/commit 目标与工作树不一致时必须报 WORKTREE_MISMATCH（exit 2）"
+    - "就近向上解析 node_modules/typescript 必须严格限制在 realRoot 内，防止通过软链逃逸加载外部编译器"
+
+validation:
+  - "node --test packages/js-quality-harness/tests/*.test.mjs"
+  - "node scripts/check-protocol-drift.mjs"
+
+focused_acceptance:
+  - "P0B-01：移除 --prepare-dependencies 与 options.prepareDependencies，旧参数返回 INVALID_ARGUMENT / exit 2"
+  - "P0B-02：移除 TS 5.5.4 硬编码并通过 API 能力校验，缺失或能力不满足返回 DEPENDENCY_PREPARATION_FAILED / exit 2"
+  - "P0B-03：支持 pnpm-workspace.yaml、workspace:*、子包 node_modules/typescript、预构建产物及 -p <relative.json> --noEmit，且防逃逸"
+  - "P0B-04：index/commit 与工作树不一致时 typecheck 返回 WORKTREE_MISMATCH / exit 2，一致时通过"
+  - "P0B-05：Phase 0A 核心不变量（T1–T4）全量回归通过"
+
+freeze_integrity:
+  result: "PASS"
+  checked_at_revision: "08c1f07a883a576fb96a2c1152a8898f40c7ced6"
+  notes:
+    - "DESIGN FREEZE established at 5f2d1542399091849468fca070f9d4427d6c6891 (user approved 2026-12-21)."
+    - "TEST FREEZE established at f0bd4d0f7848fa915aaf33fd82f9f3045b135932; re-frozen at 595af1df405a9d51a2aeafae53513c403fe9c924 after minimal fixture fixes (T2-06 bin/tsc restore & P0B-03 @prisma/client/package.json)."
+test_evidence:
+  baseline_revision: "da182b56e4f909d6fe6819e51fb101d2479c4527"
+  baseline_result: "RED"
+  expected_failure:
+    - "P0B-01: 21 CLI/API tests fail because baseline requires --prepare-dependencies / options.prepareDependencies and accepts offline-install instead of INVALID_ARGUMENT."
+    - "P0B-02: typecheck.test.mjs P0B-02 fails because baseline inspect-project.mjs hardcodes version === '5.5.4' and rejects 5.9.3."
+    - "P0B-03: parseScopeArgv rejects ['-p', 'packages/app/tsconfig.json', '--noEmit'] with INVALID_POLICY; baseline rejects pnpm-workspace.yaml/workspace:* and lacks subpackage tsc resolution."
+    - "P0B-04: baseline lacks WORKTREE_MISMATCH under diverged index/commit typecheck."
+    - "P0B-05: T1-01..T1-08 pass (8/8) at baseline; T2-04/T2-06/T2-07 fail on removed --prepare-dependencies and baseline snapshot/session behavior."
+  notes:
+    - "node --test packages/js-quality-harness/tests/*.test.mjs at baseline da182b56: 33 total, 8 pass, 25 fail (expected RED)."
+    - "Standalone monorepo fixture dry-run verified tsc -p packages/app/tsconfig.json --noEmit exits 0 with no dist emitted."
+test_review:
+  verdict: "PASS"
+  reviewer: "coordinator, independent of P0B-1 Test Author context (bffd1dd0)"
+  reviewed_at_revision: "f0bd4d0f7848fa915aaf33fd82f9f3045b135932"
+  notes:
+    - "Verified strict write scope (tests & fixtures only), deterministic bin/tsc wrappers, no pnpm install coupling, and exact RED sensitivity."
+
+stop_conditions:
+  - "合同 revision 为空、所需冻结未建立或执行基线过期"
+  - "冻结完整性失败或需要超出可写范围"
+  - "需要引入新 npm 依赖或重新在 harness 内接管消费仓依赖安装"
+  - "需要修改 expressions/parameters/syntax 实现或 RunReport JSON v1 schema"
+  - "发现需要修改 frozen test 才能让实现变绿"
+
+handoff:
+  on_success: "进入新的独立 Module CR 上下文；审核通过后解锁 P0B-2"
+  on_freeze_break: "owning-stage"
+
+implementation_revision: "08c1f07a883a576fb96a2c1152a8898f40c7ced6"
+module_reviews:
+  - revision: "08c1f07a883a576fb96a2c1152a8898f40c7ced6"
+    verdict: "PASS_WITH_NOTES"
+    reviewer: "independent P0B-1 Module Reviewer (31b8c526)"
+    freeze_integrity: "PASS"
+    validation: "node --test packages/js-quality-harness/tests/*.test.mjs: 33/33 pass (44924.59ms); node scripts/check-protocol-drift.mjs: PASS."
+    findings:
+      - "[LOW/bookkeeping] Updated test_contract.revision from initial f0bd4d0f to re-freeze 595af1df in this closeout."
+      - "[LOW/awareness] runTsc retains an unreachable default tscBin parameter; symlinked tsconfig pointing into a shared config dir resolves typescript starting from target realpath dir (matches Design §3.3)."
+    next_stage: "Unlock P0B-2"
+
+notes:
+  - "当前规划基线 HEAD：bd5bb506fde9c80220d1c756e9a6d60ff30355c1；已回填 DESIGN FREEZE 5f2d1542399091849468fca070f9d4427d6c6891。"
+  - "product_contract 沿用历史 revision 7baff293939348fec26cf4074b56f612700f38ba；Phase 0B 职责收口方向已由用户于 2026-12-21 确认。"
+  - "独立 Test 阶段仅可写测试与 fixture：packages/js-quality-harness/tests/typecheck.test.mjs、snapshot-session.test.mjs、expressions.test.mjs、parameters.test.mjs、tests/fixtures/snapshot/**、tests/fixtures/typecheck/**。"
+  - "Coding 有效可写范围 = write_scope 减去已冻结 test_contract.paths，并在 handoff 中明列。"

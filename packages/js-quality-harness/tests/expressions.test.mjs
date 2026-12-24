@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, readdirSync, realpathSync, watch } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { chmod, cp, lstat, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -11,6 +11,7 @@ import { runChecks } from "../src/run-checks.mjs";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const packageRoot = path.resolve(here, "..");
 const cliPath = path.join(packageRoot, "src", "cli.mjs");
+const testTypescript = path.join(packageRoot, "node_modules/typescript");
 const expressionTemplateRoot = path.join(here, "fixtures", "expressions", "base-repo");
 const snapshotTemplateRoot = path.join(here, "fixtures", "snapshot");
 
@@ -27,12 +28,6 @@ const GIT_ENV = {
   GIT_COMMITTER_NAME: "Expressions Test",
   GIT_COMMITTER_EMAIL: "expressions-test@example.com",
   GIT_TERMINAL_PROMPT: "0",
-};
-
-const PNPM_OFFLINE_ENV = {
-  ...process.env,
-  COREPACK_ENABLE_DOWNLOAD_PROMPT: "0",
-  COREPACK_ENABLE_NETWORK: "0",
 };
 
 function git(cwd, ...args) {
@@ -126,7 +121,7 @@ function runCliAsync(args, { cwd = packageRoot, env = {} } = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [cliPath, ...args], {
       cwd,
-      env: { ...PNPM_OFFLINE_ENV, ...env },
+      env: { ...process.env, ...env },
       stdio: ["ignore", "pipe", "pipe"],
     });
     let stdout = "";
@@ -160,7 +155,6 @@ function defaultRunOptions(repoRoot, overrides = {}) {
     policyPath: "quality-policy.json",
     checks: ["expressions"],
     scopes: ["all"],
-    prepareDependencies: "none",
     ...overrides,
   };
 }
@@ -171,7 +165,6 @@ function defaultCliArgs(repoRoot, overrides = {}) {
     "--target", overrides.target ?? "worktree",
     "--policy", overrides.policyPath ?? "quality-policy.json",
     "--checks", (overrides.checks ?? ["expressions"]).join(","),
-    "--prepare-dependencies", overrides.prepareDependencies ?? "none",
     "--format", overrides.format ?? "json",
   ];
   if (overrides.base !== undefined) {
@@ -183,52 +176,32 @@ function defaultCliArgs(repoRoot, overrides = {}) {
   return args;
 }
 
-async function runCliWithDisposableObserver(args, { cwd = packageRoot, predicate, onMatch }) {
-  return withTempDir("t3-isolated-tmp-", async (rawTmp) => {
-    const isolatedTmp = realpathSync(rawTmp);
-    const seenDirs = new Set();
-    let matched = false;
-    let observerError = null;
-    let watcher;
-    let pollTimer;
+async function copyConsumerTypescript(repoRoot) {
+  const dest = path.join(repoRoot, "node_modules/typescript");
+  await mkdir(path.dirname(dest), { recursive: true });
+  await cp(testTypescript, dest, { recursive: true, dereference: true });
+}
 
-    const scan = () => {
-      try {
-        for (const name of readdirSync(isolatedTmp)) {
-          const child = path.join(isolatedTmp, name);
-          seenDirs.add(child);
-          if (!matched && predicate(child)) {
-            matched = true;
-            onMatch(child);
-          }
-        }
-      } catch (err) {
-        if (!observerError) observerError = err;
-      }
-    };
-
-    watcher = watch(isolatedTmp, () => scan());
-    pollTimer = setInterval(scan, 10);
-
-    try {
-      const cliResult = await runCliAsync(args, {
-        cwd,
-        env: { TMPDIR: isolatedTmp },
-      });
-      scan();
-      if (observerError) throw observerError;
-      return {
-        cliResult,
-        isolatedTmp,
-        seenDirs: [...seenDirs],
-        matched,
-        remainingEntries: readdirSync(isolatedTmp),
-      };
-    } finally {
-      clearInterval(pollTimer);
-      watcher.close();
-    }
-  });
+async function wrapTscForSessionLog(repoRoot, logPath) {
+  const binPath = path.join(repoRoot, "node_modules/typescript/bin/tsc");
+  await writeFile(
+    binPath,
+    [
+      "#!/usr/bin/env node",
+      'const fs = require("node:fs");',
+      'const path = require("node:path");',
+      `const logPath = ${JSON.stringify(logPath)};`,
+      'const tmp = process.env.TMPDIR;',
+      'const entries = fs.readdirSync(tmp).filter((name) => name.startsWith("js-quality-harness-")).map((name) => {',
+      '  const dir = path.join(tmp, name);',
+      '  return { name, hasNodeModules: fs.existsSync(path.join(dir, "node_modules")) };',
+      '});',
+      'fs.appendFileSync(logPath, JSON.stringify({ entries }) + "\\n");',
+      'require("../lib/tsc.js");',
+      "",
+    ].join("\n")
+  );
+  await chmod(binPath, 0o755);
 }
 
 function assertDiagnosticShape(diagnostic) {
@@ -988,7 +961,7 @@ test("T3-06 enforces partial staging isolation, policy validation, SYNTAX_ERROR 
   });
 });
 
-test("T2-06 combined typecheck + expressions shares one snapshot, policyHash, disposable offline-install, and cleanup", async () => {
+test("T2-06 combined typecheck + expressions shares one snapshot, policyHash, session dir, and cleanup", async () => {
   await withExpressionRepo(
     {
       "quality-policy.json": JSON.stringify(
@@ -1010,27 +983,46 @@ test("T2-06 combined typecheck + expressions shares one snapshot, policyHash, di
       ),
     },
     async ({ repoRoot }) => {
+      await copyConsumerTypescript(repoRoot);
       const beforeStatus = git(repoRoot, "status", "--porcelain");
       const beforePkg = await readFile(path.join(repoRoot, "package.json"));
       const beforeLock = await readFile(path.join(repoRoot, "pnpm-lock.yaml"));
 
-      // 1. Clean combined pass + pass via CLI with disposable observer
-      const cleanObserved = await runCliWithDisposableObserver(
-        defaultCliArgs(repoRoot, {
-          checks: ["typecheck", "expressions"],
-          scopes: ["app", "test"],
-          prepareDependencies: "offline-install",
-        }),
-        {
-          predicate: (childDir) => existsSync(path.join(childDir, "node_modules", "typescript", "lib", "typescript.js")),
-          onMatch: () => {},
-        }
-      );
-      assert.equal(cleanObserved.cliResult.status, 0, cleanObserved.cliResult.stderr);
-      assert.equal(cleanObserved.seenDirs.length, 1, "single disposable root and single dependency prep");
-      assert.deepEqual(cleanObserved.remainingEntries, []);
+      // 1. Clean combined pass + pass via CLI with isolated TMPDIR session observation
+      let cleanReport;
+      await withTempDir("t3-isolated-tmp-", async (rawTmp) => {
+        const isolatedTmp = realpathSync(rawTmp);
+        await withTempDir("t3-session-log-", async (logDir) => {
+          const logPath = path.join(logDir, "session.log");
+          await wrapTscForSessionLog(repoRoot, logPath);
+          try {
+            const cleanCli = await runCliAsync(
+              defaultCliArgs(repoRoot, {
+                checks: ["typecheck", "expressions"],
+                scopes: ["app", "test"],
+              }),
+              { env: { TMPDIR: isolatedTmp } }
+            );
+            assert.equal(cleanCli.status, 0, cleanCli.stderr);
+            assert.deepEqual(readdirSync(isolatedTmp), [], "session dir must be completely cleaned up");
+            const records = readFileSync(logPath, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+            assert.equal(records.length, 2, "tsc must run once per scope");
+            const seenSessionNames = new Set();
+            for (const rec of records) {
+              assert.equal(rec.entries.length, 1, "exactly one session dir must exist during run");
+              assert.equal(rec.entries[0].hasNodeModules, false, "node_modules must not be mirrored into TMPDIR");
+              seenSessionNames.add(rec.entries[0].name);
+            }
+            assert.equal(seenSessionNames.size, 1, "both scopes must share the same session dir");
+            cleanReport = parseCliJson(cleanCli);
+          } finally {
+            const binPath = path.join(repoRoot, "node_modules/typescript/bin/tsc");
+            await writeFile(binPath, "#!/usr/bin/env node\nrequire('../lib/tsc.js');\n");
+            await chmod(binPath, 0o755);
+          }
+        });
+      });
 
-      const cleanReport = parseCliJson(cleanObserved.cliResult);
       assertRunReport(cleanReport, "pass");
       assert.deepEqual(cleanReport.checks.map((c) => c.id), ["typecheck", "expressions"]);
       assert.equal(cleanReport.checks[0].outcome, "pass");
@@ -1041,7 +1033,7 @@ test("T2-06 combined typecheck + expressions shares one snapshot, policyHash, di
       assert.equal(cleanReport.checks[1].filesExamined, 0);
 
       // Single-check expression run on same snapshot must produce identical targetIdentity & policyHash
-      const exprOnlyReport = await runChecks(defaultRunOptions(repoRoot, { checks: ["expressions"], scopes: ["all"], prepareDependencies: "none" }));
+      const exprOnlyReport = await runChecks(defaultRunOptions(repoRoot, { checks: ["expressions"], scopes: ["all"] }));
       assertRunReport(exprOnlyReport, "pass");
       assert.equal(exprOnlyReport.snapshot.targetIdentity, cleanReport.snapshot.targetIdentity);
       assert.equal(exprOnlyReport.snapshot.policyHash, cleanReport.snapshot.policyHash);
@@ -1059,7 +1051,6 @@ test("T2-06 combined typecheck + expressions shares one snapshot, policyHash, di
         defaultCliArgs(repoRoot, {
           checks: ["typecheck", "expressions"],
           scopes: ["app", "test"],
-          prepareDependencies: "offline-install",
         })
       );
       assert.equal(exprFailCli.status, 1, exprFailCli.stderr);
@@ -1082,7 +1073,6 @@ test("T2-06 combined typecheck + expressions shares one snapshot, policyHash, di
         defaultCliArgs(repoRoot, {
           checks: ["typecheck", "expressions"],
           scopes: ["app", "test"],
-          prepareDependencies: "offline-install",
         })
       );
       assert.equal(typeFailCli.status, 1, typeFailCli.stderr);
@@ -1105,7 +1095,6 @@ test("T2-06 combined typecheck + expressions shares one snapshot, policyHash, di
         defaultRunOptions(repoRoot, {
           checks: ["expressions", "typecheck"],
           scopes: ["app", "test"],
-          prepareDependencies: "offline-install",
         })
       );
       assertRunReport(bothFailReport, "violation");
@@ -1115,8 +1104,7 @@ test("T2-06 combined typecheck + expressions shares one snapshot, policyHash, di
       assert.equal(bothFailReport.checks[1].outcome, "violation");
       assert.ok(bothFailReport.checks[1].diagnostics.some((d) => d.code === "TS2322"));
 
-      // Original repoRoot untouched
-      assert.equal(existsSync(path.join(repoRoot, "node_modules")), false);
+      // Original repoRoot artifacts & manifests untouched (noEmit: true)
       assert.equal(existsSync(path.join(repoRoot, ".cache")), false);
       assert.equal(existsSync(path.join(repoRoot, "dist")), false);
       assert.deepEqual(await readFile(path.join(repoRoot, "package.json")), beforePkg);

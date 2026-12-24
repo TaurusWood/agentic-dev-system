@@ -1,21 +1,35 @@
 # `@tauruswood/js-quality-harness`
 
-Private Phase 0A quality harness package for running deterministic, fail-closed checks over a single immutable Git snapshot (`worktree`, `index`, or explicit `commit` + `base`).
+Quality harness package for running deterministic, fail-closed checks and structural governance workflows over a Git repository (`worktree`, `index`, or explicit `commit` + `base`).
 
-Authoritative specification: [`docs/plans/js-quality-harness-phase0.md`](../../docs/plans/js-quality-harness-phase0.md).
+Authoritative specifications:
+- Full roadmap & subsystem design: [`docs/plans/js-quality-harness-plan-v1.md`](../../docs/plans/js-quality-harness-plan-v1.md)
+- Roadmap landing status: [`docs/plans/js-quality-harness-roadmap-status.md`](../../docs/plans/js-quality-harness-roadmap-status.md)
+- Phase 0B specification (pure typecheck contract): [`docs/plans/js-quality-harness-phase0b.md`](../../docs/plans/js-quality-harness-phase0b.md)
 
 ## Capabilities
 
-- **`typecheck`**: Fail-closed TypeScript (`5.5.4`) checking via consumer config-graph preflight, read-only baseline matching (with `--update-baseline` rejected), and strict process/stdout/stderr classification.
-- **`expressions`**: ESLint `10.13.0` + `typescript-eslint` `8.71.2` enforcement of `no-nested-ternary`, `harness/no-mixed-conditional`, and `harness/no-conditional-object`, supporting `full-file` and `changed-expression` (with pure-deletion `+b,0` gap detection and unchanged-diff token mapping).
-- **`parameters`**: Core `max-params` (`countThis: "except-void"`) across `FunctionDeclaration`, `FunctionExpression`, `ArrowFunctionExpression`, `TSDeclareFunction`, and `TSFunctionType`, with 1-to-1 pairing (`stable-owner`, `unchanged-span`, `unique-structure`) and `INCOMPARABLE` ambiguity reporting.
+- **Consumer repository owns**: package manager (`pnpm`/`npm`/`yarn`/`bun`), dependency installation, monorepo/workspace layout, and any build/codegen prerequisites required by `typecheck`.
+- **Snapshot checks (`check`, zero consumer `node_modules` dependency)**:
+  - **`expressions`**: `no-nested-ternary`, `harness/no-mixed-conditional`, `harness/no-conditional-object` (`full-file` / `changed-expression` with deletion gap & unchanged-diff token mapping).
+  - **`parameters`**: Core `max-params` (`countThis: "except-void"`) with 1-to-1 cross-version pairing and `INCOMPARABLE` ambiguity reporting.
+  - **`structure`**: `harness/one-component-per-file`, `max-lines` (250), `max-lines-per-function` (80), `complexity` (15), `max-depth` (2), `harness/max-component-props` (8), `harness/max-use-state` (3), `harness/no-inline-svg` (with `ignores`).
+  - **`practices`**: `harness/no-silent-catch`, `harness/condition-inputs` (4), `harness/cognitive-complexity` (15), `harness/max-comment-lines` (10), `harness/ban-ts-comment` (`@ts-ignore`/`@ts-nocheck`), `harness/no-nested-component`, `harness/no-array-index-key`, `harness/no-render-ref-access` (allows `if (ref.current === null)` lazy init), `harness/no-timer-abuse`, `harness/no-skipped-tests`, `harness/no-generic-util-file` (new/renamed only).
+  - **`dependencies`**: Pure AST graph checks: `harness/no-circular-dependency`, `harness/component-directory-imports`, `harness/no-restricted-imports`, `harness/no-restricted-globals`, `harness/no-unused-exports`.
+- **Consumer compiler gate**:
+  - **`typecheck`**: Fail-closed `tsc` wrapper using the consumer's pre-installed `typescript` (nearest-upward resolution inside `repoRoot`, API capability checks, config-graph preflight, read-only baseline, `--update-baseline` rejected, `WORKTREE_MISMATCH` guard for `index`/`commit`).
+- **Subsystem CLI workflows**:
+  - **`probe` / `approve` / `verify`**: Tier B escape-hatch & scale-signal scanning with baseline AST diff (`LEGACY_UNCHANGED` vs `NEW_OR_MODIFIED_SUSPECT`), `.harness/escape-approvals.json` ledger registration, and CI re-scan verification (never trusts `.harness/suspects.json`).
+  - **`guard-tests`**: Multi-root frozen test contract & support dependency checker (`*.rule.test.*`, test/tsconfig configs, static `setupFiles`/`globalSetup`/`environment`/`snapshotSerializers`), stopping traversal at declared `sutFiles`, blocking self-modification of `guardTests` policy.
+  - **`index`**: Pure static AST module structure & rule-test anchor index with mandatory blind-spot markers (`[未关联 rule.test...]`, `[存在动态引用...]`) and `--check` drift enforcement.
+  - **`diff-plan`**: Compares a 1-page TS signature tree plan against actual snapshot exports, component props, and state calls.
 
-## Requirements & Offline Setup
+## Tool Package Setup
+
+Tool runtime dependencies are installed inside `packages/js-quality-harness` only (separate from consumer repositories):
 
 - **Node.js**: `24.19.0` (ESM, `node:test`)
-- **pnpm**: `10.6.5` (`packageManager: "pnpm@10.6.5"`)
-
-Install tool dependencies offline inside `packages/js-quality-harness`:
+- **pnpm**: `10.6.5` (tool package `packageManager: "pnpm@10.6.5"`)
 
 ```bash
 cd packages/js-quality-harness
@@ -23,87 +37,50 @@ COREPACK_ENABLE_DOWNLOAD_PROMPT=0 COREPACK_ENABLE_NETWORK=0 pnpm --version
 COREPACK_ENABLE_DOWNLOAD_PROMPT=0 COREPACK_ENABLE_NETWORK=0 pnpm install --frozen-lockfile --offline --ignore-scripts
 ```
 
-## Exports
+## Exports (`.`)
 
-- **`.` (`./src/run-checks.mjs`)**: `runChecks(options)` -> `Promise<RunReport>` (JSON v1).
-- **`./typecheck` (`./src/typecheck/check-types.mjs`)**: `checkTypes(ctx, policy, scopes)` -> `Promise<CheckResult>` (for internal/unit usage over a prepared `CheckContext`).
+- `runChecks(options)`
+- `runProbe(options)`
+- `approveEscape(options)`
+- `verifyEscapes(options)`
+- `runGuardTests(options)`
+- `buildModuleIndex(options)`
+- `runDiffPlan(options)`
+- `./typecheck` -> `checkTypes(ctx, policy, scopes)`
 
 ## CLI (`src/cli.mjs`)
 
+Default (no subcommand) is equivalent to `check`:
+
 ```bash
-node packages/js-quality-harness/src/cli.mjs \
-  --repo /path/to/repo \
-  --target worktree \
-  --policy quality-policy.json \
-  --checks typecheck,expressions,parameters \
-  --scopes all \
-  --prepare-dependencies offline-install \
-  --format json
+# Checks (default subcommand)
+node packages/js-quality-harness/src/cli.mjs [check] \
+  --repo /path/to/repo --target worktree --policy quality-policy.json \
+  --checks typecheck,expressions,parameters,structure,practices,dependencies \
+  --scopes all --format json
+
+# Tier B probe / approve / verify
+node packages/js-quality-harness/src/cli.mjs probe --repo /path/to/repo --policy quality-policy.json [--write]
+node packages/js-quality-harness/src/cli.mjs approve --repo /path/to/repo --policy quality-policy.json --id <suspect-id-or-astHash> --reason "..."
+node packages/js-quality-harness/src/cli.mjs verify --repo /path/to/repo --policy quality-policy.json --target <commit> --base <base>
+
+# Multi-root test support freeze
+node packages/js-quality-harness/src/cli.mjs guard-tests --repo /path/to/repo --policy quality-policy.json [--allow-freeze-break]
+
+# Module structure & rule-test index
+node packages/js-quality-harness/src/cli.mjs index --repo /path/to/repo --domain billing --scope src [--output .harness/cache/billing.index.md] [--write | --check]
+
+# 1-page signature tree plan check
+node packages/js-quality-harness/src/cli.mjs diff-plan --repo /path/to/repo --plan plan.txt
 ```
 
-### Flags
+### Exit Codes
 
-| Flag | Required | Values / Notes |
-| --- | --- | --- |
-| `--repo` | Yes | Path to target Git repository |
-| `--target` | Yes | `worktree`, `index`, or explicit commit SHA |
-| `--base` | Commit only | Base commit SHA (required for commit target; optional for `worktree`/`index`, defaults to `HEAD`) |
-| `--policy` | Yes | Consumer-relative path to `quality-policy.json` |
-| `--checks` | Yes | Non-empty comma-separated list of `typecheck`, `expressions`, `parameters` |
-| `--scopes` | No | Comma-separated typecheck scopes (default `all`; must stay `all` when `typecheck` is not selected) |
-| `--prepare-dependencies` | Yes | `offline-install` (required when `typecheck` is selected) or `none` (required when `typecheck` is not selected) |
-| `--format` | No | `json` (only supported format) |
-
-### Output & Exit Codes
-
-- `stdout`: Always emits **one** JSON v1 `RunReport` object (`schemaVersion: 1`), including on invalid arguments.
-- `stderr`: Human-readable error summary when `outcome === "tool-error"`.
-- Exit codes:
-  - `0` — `pass`
-  - `1` — `violation`
-  - `2` — `tool-error` (invalid args/policy, config error, baseline error, process/output error, dependency prep failure, `INPUT_CHANGED`, `CLEANUP_FAILED`, `SYNTAX_ERROR`, `INCOMPARABLE`, etc.)
-
-## Policy Schema (`version: 1`)
-
-```json
-{
-  "version": 1,
-  "typecheck": {
-    "baseline": "scripts/tsc-error-baseline.txt",
-    "timeoutMs": 300000,
-    "scopes": {
-      "app": ["-b", "--force"],
-      "test": ["-p", "tsconfig.test.json"]
-    }
-  },
-  "expressions": [
-    {
-      "rule": "no-nested-ternary",
-      "mode": "changed-expression",
-      "files": ["src/**/*.{ts,tsx}"],
-      "ignores": []
-    }
-  ],
-  "parameters": {
-    "files": ["src/**/*.{ts,tsx}"],
-    "ignores": [],
-    "limit": 4
-  }
-}
-```
-
-- All paths and globs are consumer-relative (absolute paths and `..` traversal are rejected).
-- `typecheck` may be `null` only when `typecheck` is not selected; `expressions` may be `[]` only when `expressions` is not selected; `parameters` may be `null` only when `parameters` is not selected.
-
-## Supported Consumer Layout (`offline-install`)
-
-- Single-importer `pnpm@10.6.5` project with `package.json` and `pnpm-lock.yaml`, using `typescript@5.5.4`.
-- Installed inside a disposable copy of the captured snapshot via `pnpm install --frozen-lockfile --offline --ignore-scripts`; the consumer's `node_modules` is never reused or linked.
-- `pnpm-workspace.yaml`, `workspace:`/`link:`/`file:` protocols, `.pnpmfile.*`, and external `modules-dir`/`store-dir`/`virtual-store-dir` `.npmrc` overrides fail closed with `UNSUPPORTED_DEPENDENCY_LAYOUT`.
+- `0` — `pass`
+- `1` — `violation` (`TS*`, `RULE_VIOLATION`, `FROZEN_TEST_MODIFIED`)
+- `2` — `tool-error` (`INVALID_ARGUMENT`, `INVALID_POLICY`, `CONFIG_ERROR`, `BASELINE_ERROR`, `PROCESS_ERROR`, `OUTPUT_ERROR`, `DEPENDENCY_PREPARATION_FAILED`, `WORKTREE_MISMATCH`, `INPUT_CHANGED`, `CLEANUP_FAILED`, `SYNTAX_ERROR`, `INCOMPARABLE`)
 
 ## Verification
-
-From the repository root:
 
 ```bash
 node --test packages/js-quality-harness/tests/*.test.mjs

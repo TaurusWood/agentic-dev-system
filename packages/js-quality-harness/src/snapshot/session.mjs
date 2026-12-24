@@ -5,9 +5,8 @@ import path from "node:path";
 import { readPolicy, validateRelativePolicyPath } from "../read-policy.mjs";
 import { HarnessError, resultOutcome, toolError } from "../result.mjs";
 import { captureSnapshot } from "./capture.mjs";
-import { prepareOfflineDependencies } from "./prepare.mjs";
 
-const KNOWN_CHECKS = new Set(["typecheck", "expressions", "parameters"]);
+const KNOWN_CHECKS = new Set(["typecheck", "expressions", "parameters", "structure", "practices", "dependencies"]);
 const ALLOWED_RUN_OPTIONS = new Set([
   "repoRoot",
   "target",
@@ -15,7 +14,6 @@ const ALLOWED_RUN_OPTIONS = new Set([
   "policyPath",
   "checks",
   "scopes",
-  "prepareDependencies",
 ]);
 
 function isPlainObject(value) {
@@ -127,21 +125,9 @@ export function validateRunOptions(options) {
     throw new HarnessError("INVALID_ARGUMENT", "scopes 'all' must be selected alone");
   }
 
-  if (options.prepareDependencies !== "none" && options.prepareDependencies !== "offline-install") {
-    throw new HarnessError("INVALID_ARGUMENT", `prepareDependencies must be 'none' or 'offline-install', got ${String(options.prepareDependencies)}`);
-  }
-
   const wantsTypecheck = options.checks.includes("typecheck");
-  if (wantsTypecheck && options.prepareDependencies !== "offline-install") {
-    throw new HarnessError("INVALID_ARGUMENT", "prepareDependencies must be 'offline-install' when typecheck is selected");
-  }
-  if (!wantsTypecheck) {
-    if (options.prepareDependencies !== "none") {
-      throw new HarnessError("INVALID_ARGUMENT", "prepareDependencies must be 'none' when typecheck is not selected");
-    }
-    if (scopes.length !== 1 || scopes[0] !== "all") {
-      throw new HarnessError("INVALID_ARGUMENT", "scopes must be ['all'] when typecheck is not selected");
-    }
+  if (!wantsTypecheck && (scopes.length !== 1 || scopes[0] !== "all")) {
+    throw new HarnessError("INVALID_ARGUMENT", "scopes must be ['all'] when typecheck is not selected");
   }
 
   return {
@@ -151,7 +137,6 @@ export function validateRunOptions(options) {
     policyPath,
     checks: [...options.checks],
     scopes: [...scopes],
-    prepareDependencies: options.prepareDependencies,
   };
 }
 
@@ -248,14 +233,16 @@ export async function runWithSnapshotSession(options, { packageRoot, resolveRunn
       runners.set(checkId, await resolveRunner(checkId));
     }
 
-    if (validated.prepareDependencies === "offline-install") {
-      await prepareOfflineDependencies(ctx, { packageRoot });
+    const wantsTypecheck = validated.checks.includes("typecheck");
+    if (wantsTypecheck) {
+      await ctx.assertWorktreeMatchesTarget();
     }
 
     for (const checkId of validated.checks) {
       const runner = runners.get(checkId);
+      const checkCtx = checkId === "typecheck" ? { ...ctx, root: ctx.repoRoot } : ctx;
       try {
-        const result = await runner(ctx, policy, validated.scopes);
+        const result = await runner(checkCtx, policy, validated.scopes);
         checkResults.push(normaliseCheckResult(checkId, result));
       } catch (error) {
         const diag = toToolError(error, "UNEXPECTED_ERROR");
@@ -274,6 +261,16 @@ export async function runWithSnapshotSession(options, { packageRoot, resolveRunn
     }
 
     await ctx.recheck();
+    if (wantsTypecheck && validated.target !== "worktree") {
+      try {
+        await ctx.assertWorktreeMatchesTarget();
+      } catch (error) {
+        if (error instanceof HarnessError && error.code === "WORKTREE_MISMATCH") {
+          throw new HarnessError("INPUT_CHANGED", "working tree changed during typecheck execution");
+        }
+        throw error;
+      }
+    }
   } catch (error) {
     sessionDiagnostics.push(toToolError(error, "UNEXPECTED_ERROR"));
   } finally {

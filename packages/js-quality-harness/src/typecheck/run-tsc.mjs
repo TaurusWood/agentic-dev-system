@@ -5,8 +5,8 @@ import { serialiseError } from "../result.mjs";
 
 const MAX_OUTPUT_BYTES = 16 * 1024 * 1024;
 
-export async function runTsc(root, argv, timeoutMs) {
-  const launcher = path.join(root, "node_modules/typescript/bin/tsc");
+export async function runTsc(root, argv, timeoutMs, tscBin = path.join(root, "node_modules/typescript/bin/tsc")) {
+  const launcher = tscBin;
   const command = [...argv, "--pretty", "false", "--locale", "en"];
   return new Promise((resolve) => {
     let stdout = ""; let stderr = ""; let bytes = 0; let overflow = false; let timedOut = false; let settled = false;

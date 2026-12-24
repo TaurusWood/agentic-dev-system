@@ -1,114 +1,79 @@
 ---
 name: js-quality-harness
-description: Run fail-closed TypeScript, expression, and max-params quality checks on a Git repository using @tauruswood/js-quality-harness over a single immutable worktree, index, or commit snapshot. Use when setting up quality-policy.json, running the JS/TS quality harness CLI or runChecks API, or diagnosing exit-code 1/2 violations and tool-errors.
+description: Run fail-closed TypeScript, expression, max-params, structure, practices, dependencies, Tier B probe/ledger, guard-tests, module index, and diff-plan checks on a Git repository using @tauruswood/js-quality-harness. Use when configuring quality-policy.json, running the JS/TS quality harness CLI or API, or diagnosing exit-code 1/2 violations and tool-errors.
 license: MIT
-compatibility: Requires Node.js 24.x, pnpm 10.6.5, and a local checkout of TaurusWood/agentic-dev-system (packages/js-quality-harness) with offline-installed dependencies. Supports single-importer pnpm 10.6.5 + TypeScript 5.5.4 consumers for typecheck; expressions and parameters require no consumer dependency install.
+compatibility: Requires a local checkout of TaurusWood/agentic-dev-system (packages/js-quality-harness) with its own runtime dependencies installed. Consumer package managers, TypeScript versions, and repository layouts are owned by the consumer repository.
 metadata:
-  version: "0.1.0"
+  version: "0.3.0"
   source: "TaurusWood/agentic-dev-system"
 ---
 
 # JS/TS Quality Harness
 
-Run deterministic, fail-closed `typecheck`, `expressions`, and `parameters` checks over a single immutable Git snapshot (`worktree`, `index`, or explicit `commit` + `base`).
+Run deterministic, fail-closed quality checks and structural governance workflows on a Git repository (`worktree`, `index`, or explicit `commit` + `base`).
 
-Authoritative package & spec:
-- Package entrypoint & CLI: `packages/js-quality-harness/README.md`
-- Phase 0A specification: `docs/plans/js-quality-harness-phase0.md`
+Authoritative package & specification:
+- Tool setup, exports & CLI reference: `packages/js-quality-harness/README.md`
+- Full roadmap & status: `docs/plans/js-quality-harness-roadmap-status.md`
+- L2 Tier B review companion skill: `skills/js-chain-review/SKILL.md`
 
-## 1. Locate and verify the harness package
+## 1. Boundary of Responsibility
 
-This Skill drives the local `@tauruswood/js-quality-harness` package; it does not bundle `node_modules` inside `~/.agents/skills/`.
+- **Consumer repository owns**: its package manager, dependency installation, monorepo/workspace layout, TypeScript compiler, and any generated files or build outputs required for type-checking.
+- **This harness owns**:
+  - Snapshot-only checks (`expressions`, `parameters`, `structure`, `practices`, `dependencies`): evaluated strictly over the captured Git snapshot with zero dependency on the consumer's `node_modules`.
+  - `typecheck`: fail-closed `tsc` gate wrapper over the consumer's prepared working tree, using the consumer's own `typescript` compiler (never installing dependencies or falling back to the harness's own `node_modules`).
+  - Governance workflows: `probe` / `approve` / `verify` (Tier B ledger), `guard-tests` (multi-root test contract freeze), `index` (module structure & rule-test anchor index), and `diff-plan` (1-page signature tree comparison).
+- Missing prerequisites, invalid configs, or mismatched targets always fail closed with exit `2`.
+
+## 2. Locate the Harness Package
 
 1. Resolve the package root via `JS_QUALITY_HARNESS_ROOT` (pointing to `<agentic-dev-system>/packages/js-quality-harness`) or the user's local checkout of `TaurusWood/agentic-dev-system`. If neither is available, stop and ask for the local checkout path.
-2. Verify tool runtime dependencies offline inside that package directory before running checks:
-
-```bash
-cd "$JS_QUALITY_HARNESS_ROOT"
-COREPACK_ENABLE_DOWNLOAD_PROMPT=0 COREPACK_ENABLE_NETWORK=0 pnpm --version # must be 10.6.5
-COREPACK_ENABLE_DOWNLOAD_PROMPT=0 COREPACK_ENABLE_NETWORK=0 pnpm install --frozen-lockfile --offline --ignore-scripts
-```
-
-## 2. Check consumer compatibility before running
-
-- **`expressions` / `parameters` only**: Works on any Git repository with a valid `HEAD`; pass `--prepare-dependencies none` and `--scopes all` (or omit `--scopes`).
-- **`typecheck` included**: Pass `--prepare-dependencies offline-install`. The consumer repository must be a **single-importer `pnpm@10.6.5`** project with `package.json`, `pnpm-lock.yaml`, and `typescript@5.5.4` available in the local pnpm store.
-  - `pnpm-workspace.yaml`, `workspace:`/`link:`/`file:` dependency protocols, `.pnpmfile.*`, and external `modules-dir`/`store-dir`/`virtual-store-dir` `.npmrc` settings are rejected with `UNSUPPORTED_DEPENDENCY_LAYOUT` (exit `2`).
-  - Never fall back to linking the consumer's local `node_modules` or running online installs during gated checks.
+2. Follow `packages/js-quality-harness/README.md` to ensure the tool package's own runtime dependencies are installed inside that package directory.
 
 ## 3. Configure `quality-policy.json` (`version: 1`)
 
-All paths and globs must be relative to the consumer repository root (no absolute paths or `..` traversal):
+All paths and globs must be relative to the consumer repository root (no absolute paths or `..` traversal). Optional sections may be omitted or set to `null` when not selected:
 
-```json
-{
-  "version": 1,
-  "typecheck": {
-    "baseline": "scripts/tsc-error-baseline.txt",
-    "timeoutMs": 300000,
-    "scopes": {
-      "app": ["-b", "--force"],
-      "test": ["-p", "tsconfig.test.json"]
-    }
-  },
-  "expressions": [
-    {
-      "rule": "no-nested-ternary",
-      "mode": "changed-expression",
-      "files": ["src/**/*.{ts,tsx}"],
-      "ignores": []
-    },
-    {
-      "rule": "harness/no-mixed-conditional",
-      "mode": "changed-expression",
-      "files": ["src/**/*.{ts,tsx}"],
-      "ignores": []
-    },
-    {
-      "rule": "harness/no-conditional-object",
-      "mode": "changed-expression",
-      "files": ["src/**/*.{ts,tsx}"],
-      "ignores": []
-    }
-  ],
-  "parameters": {
-    "files": ["src/**/*.{ts,tsx}"],
-    "ignores": [],
-    "limit": 4
-  }
-}
-```
+- `typecheck`: `{ baseline, timeoutMs, scopes }` (`-p <rel.json> [--noEmit]` or `-b [rel.json] [--force]`)
+- `expressions`: `[{ rule, mode, files, ignores }]`
+- `parameters`: `{ files, ignores, limit }`
+- `structure`: `{ files, ignores, rules: { oneComponentPerFile, maxFileLines, maxFunctionLines, complexity, maxDepth, maxComponentProps, maxUseState, noInlineSvg } }`
+- `practices`: `{ files, ignores, rules: { noSilentCatch, conditionInputs, cognitiveComplexity, maxCommentLines, banTsComment, noNestedComponent, noArrayIndexKey, noRenderRefAccess, noTimerAbuse, noSkippedTests, noGenericUtilFiles } }`
+- `dependencies`: `{ files, ignores, noCircular, componentDirectoryImports, restrictedImports, restrictedGlobals, noUnusedExports }`
+- `probe`: `{ files, ignores, ledgerPath, suspectsPath, thresholds }`
+- `guardTests`: `{ ruleTestFiles, configFiles, sutFiles, supportFiles, ignores }`
 
-Rules:
-- Set `"typecheck": null` only when `typecheck` is not selected; `"expressions": []` only when `expressions` is not selected; `"parameters": null` only when `parameters` is not selected.
-- `typecheck.scopes` argv only accepts `["-p", "<relative.json>"]` or `["-b", "<optional-relative.json>"?, "--force"?]`.
-- Same expression `rule` matching the same file under both `full-file` and `changed-expression` fails with `INVALID_POLICY`.
+See `packages/js-quality-harness/README.md` for full examples and default values.
 
-## 4. Run checks via `cli.mjs` or `runChecks`
+## 4. Run Checks & Subcommands via `cli.mjs`
 
 ```bash
+# Main checks (default subcommand)
 node "$JS_QUALITY_HARNESS_ROOT/src/cli.mjs" \
-  --repo /path/to/consumer-repo \
-  --target worktree \
-  --policy quality-policy.json \
-  --checks typecheck,expressions,parameters \
-  --scopes all \
-  --prepare-dependencies offline-install \
-  --format json
+  --repo /path/to/consumer-repo --target worktree --policy quality-policy.json \
+  --checks typecheck,expressions,parameters,structure,practices,dependencies \
+  --scopes all --format json
+
+# Tier B escape-hatch workflow
+node "$JS_QUALITY_HARNESS_ROOT/src/cli.mjs" probe --repo /path/to/consumer-repo --policy quality-policy.json [--write]
+node "$JS_QUALITY_HARNESS_ROOT/src/cli.mjs" approve --repo /path/to/consumer-repo --policy quality-policy.json --id <id-or-astHash> --reason "..."
+node "$JS_QUALITY_HARNESS_ROOT/src/cli.mjs" verify --repo /path/to/consumer-repo --policy quality-policy.json --target <commit> --base <base>
+
+# Multi-root test freeze, module index, and signature-tree diff
+node "$JS_QUALITY_HARNESS_ROOT/src/cli.mjs" guard-tests --repo /path/to/consumer-repo --policy quality-policy.json
+node "$JS_QUALITY_HARNESS_ROOT/src/cli.mjs" index --repo /path/to/consumer-repo --domain <name> --scope <dir> [--write | --check]
+node "$JS_QUALITY_HARNESS_ROOT/src/cli.mjs" diff-plan --repo /path/to/consumer-repo --plan <plan.txt>
 ```
 
-- `--target worktree`: local uncommitted changes vs `HEAD` (use for local pre-check).
-- `--target index`: staged index vs `HEAD` (use for pre-commit).
-- `--target <commit-sha> --base <base-sha>`: explicit commit range vs unique merge-base (use in CI).
-- `--update-baseline` is always rejected; never modify `tsc-error-baseline.txt` to silence failures.
+Target modes:
+- `--target worktree`: local uncommitted changes vs `HEAD` (recommended for full local checks including `typecheck`).
+- `--target index`: staged index vs `HEAD` (for pre-commit). Snapshot checks inspect the staged index even under partial staging; `typecheck` fails closed with `WORKTREE_MISMATCH` if the working tree differs from the index.
+- `--target <commit-sha> --base <base-sha>`: explicit commit range (for CI). Snapshot checks read from commits; `typecheck` requires a clean checkout matching `<commit-sha>`.
+- `--update-baseline` is always rejected; inline `eslint-disable` comments are ignored.
 
-## 5. Interpret JSON v1 `RunReport` and exit codes
-
-`stdout` emits exactly one JSON v1 `RunReport` object (`schemaVersion: 1`); `stderr` carries tool-error summaries.
+## 5. Interpret Exit Codes
 
 - **Exit `0` (`pass`)**: No violations and no tool-errors.
-- **Exit `1` (`violation`)**: Fixable code violations (`TS*` diagnostics not in read-only baseline, or `RULE_VIOLATION` for the 3 expression rules / `max-params`). Fix the code; inline `eslint-disable` comments are ignored by the harness.
-- **Exit `2` (`tool-error`)**: Fail-closed tool/environment/ambiguity failure (`CONFIG_ERROR`, `BASELINE_ERROR`, `PROCESS_ERROR`, `OUTPUT_ERROR`, `DEPENDENCY_PREPARATION_FAILED`, `INPUT_CHANGED`, `CLEANUP_FAILED`, `SYNTAX_ERROR`, `INCOMPARABLE`, `UNSUPPORTED_DEPENDENCY_LAYOUT`, `INVALID_POLICY`, `INVALID_ARGUMENT`). Never treat exit `2` as pass:
-  - `INCOMPARABLE`: `parameters` found an unmatched `after > limit` function alongside deleted `before` candidates with `count >= after` (`metric.candidates` lists them); either reduce parameters or clarify/preserve function identity.
-  - `INPUT_CHANGED`: Repository files or index changed while checks were running; re-run on a quiet tree.
-  - `DEPENDENCY_PREPARATION_FAILED`: Missing offline pnpm store tarball, lockfile mismatch, or skipped lifecycle-generated artifact.
+- **Exit `1` (`violation`)**: Fixable violations (`TS*`, `RULE_VIOLATION`, `FROZEN_TEST_MODIFIED`).
+- **Exit `2` (`tool-error`)**: Fail-closed configuration, environment, ambiguity, or input failure (`DEPENDENCY_PREPARATION_FAILED`, `WORKTREE_MISMATCH`, `INCOMPARABLE`, `INPUT_CHANGED`, `CONFIG_ERROR`, `SYNTAX_ERROR`, etc.). Never treat exit `2` as pass.

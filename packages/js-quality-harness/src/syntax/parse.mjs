@@ -155,8 +155,9 @@ export function parseAndLintWithEslint(relPath, text, { plugins = {}, rules = {}
   }
 
   const ruleMessages = messages.filter((msg) => Boolean(msg.ruleId));
+  const shouldMapNodes = targetNodeTypes !== null && targetNodeTypes !== undefined;
   const nodeBySpan =
-    ruleMessages.length > 0 && targetNodeTypes && targetNodeTypes.size > 0
+    shouldMapNodes && ruleMessages.length > 0 && targetNodeTypes.size > 0
       ? indexAstNodes(capturedAst, capturedVisitorKeys, targetNodeTypes)
       : null;
   const hits = [];
@@ -164,18 +165,23 @@ export function parseAndLintWithEslint(relPath, text, { plugins = {}, rules = {}
     const endLine = msg.endLine ?? msg.line;
     const endColumn = msg.endColumn ?? msg.column;
     const key = spanKey(msg.line, msg.column, endLine, endColumn);
-    const node = nodeBySpan?.get(key);
-    if (!node) {
-      throw new HarnessError(
-        "UNEXPECTED_ERROR",
-        `unable to map diagnostic from rule '${msg.ruleId}' in ${relPath} at ${key} to an AST node`
-      );
+    let node = null;
+    let nodeType = null;
+    if (shouldMapNodes) {
+      node = nodeBySpan?.get(key);
+      if (!node) {
+        throw new HarnessError(
+          "UNEXPECTED_ERROR",
+          `unable to map diagnostic from rule '${msg.ruleId}' in ${relPath} at ${key} to an AST node`
+        );
+      }
+      nodeType = node.type;
     }
     hits.push({
       rule: msg.ruleId,
       message: msg.message,
       node,
-      nodeType: node.type,
+      nodeType,
       range: {
         start: { line: msg.line, column: msg.column },
         end: { line: endLine, column: endColumn },

@@ -1,9 +1,17 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { checkDependencies } from "./dependencies/check-dependencies.mjs";
+import { runDiffPlan } from "./diff-plan/diff-plan.mjs";
 import { checkExpressions } from "./expressions/check-expressions.mjs";
+import { runGuardTests } from "./guard-tests/guard-tests.mjs";
+import { buildModuleIndex } from "./index/build-index.mjs";
 import { checkParameters } from "./parameters/check-parameters.mjs";
+import { checkPractices } from "./practices/check-practices.mjs";
+import { approveEscape, verifyEscapes } from "./probe/ledger.mjs";
+import { runProbe } from "./probe/scan-suspects.mjs";
 import { HarnessError, toolError } from "./result.mjs";
 import { buildRunReport, readToolMetadata, runWithSnapshotSession } from "./snapshot/session.mjs";
+import { checkStructure } from "./structure/check-structure.mjs";
 import { checkTypes } from "./typecheck/check-types.mjs";
 
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -17,6 +25,15 @@ async function resolveRunner(checkId) {
   }
   if (checkId === "parameters") {
     return (ctx, policy) => checkParameters(ctx, policy.parameters);
+  }
+  if (checkId === "structure") {
+    return (ctx, policy) => checkStructure(ctx, policy.structure);
+  }
+  if (checkId === "practices") {
+    return (ctx, policy) => checkPractices(ctx, policy.practices);
+  }
+  if (checkId === "dependencies") {
+    return (ctx, policy) => checkDependencies(ctx, policy.dependencies);
   }
   throw new HarnessError("INVALID_ARGUMENT", `unknown check: ${String(checkId)}`);
 }
@@ -35,3 +52,12 @@ export async function runChecks(options) {
     });
   }
 }
+
+export {
+  runProbe,
+  approveEscape,
+  verifyEscapes,
+  runGuardTests,
+  buildModuleIndex,
+  runDiffPlan,
+};
