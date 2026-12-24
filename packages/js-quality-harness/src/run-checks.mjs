@@ -1,7 +1,9 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { checkDependencies } from "./dependencies/check-dependencies.mjs";
 import { checkExpressions } from "./expressions/check-expressions.mjs";
 import { checkParameters } from "./parameters/check-parameters.mjs";
+import { checkPractices } from "./practices/check-practices.mjs";
 import { HarnessError, toolError } from "./result.mjs";
 import { buildRunReport, readToolMetadata, runWithSnapshotSession } from "./snapshot/session.mjs";
 import { checkStructure } from "./structure/check-structure.mjs";
@@ -21,6 +23,12 @@ async function resolveRunner(checkId) {
   }
   if (checkId === "structure") {
     return (ctx, policy) => checkStructure(ctx, policy.structure);
+  }
+  if (checkId === "practices") {
+    return (ctx, policy) => checkPractices(ctx, policy.practices);
+  }
+  if (checkId === "dependencies") {
+    return (ctx, policy) => checkDependencies(ctx, policy.dependencies);
   }
   throw new HarnessError("INVALID_ARGUMENT", `unknown check: ${String(checkId)}`);
 }

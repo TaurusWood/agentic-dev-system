@@ -1,12 +1,24 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
+import { validateDependenciesPolicy } from "./dependencies/policy.mjs";
 import { resolveExpressionPlan } from "./expressions/policy.mjs";
 import { validateParametersPolicy } from "./parameters/policy.mjs";
+import { validatePracticesPolicy } from "./practices/policy.mjs";
 import { HarnessError } from "./result.mjs";
 import { validateStructurePolicy } from "./structure/policy.mjs";
 import { parseScopeArgv } from "./typecheck/inspect-project.mjs";
 
-const ALLOWED_TOP_LEVEL_KEYS = new Set(["version", "typecheck", "expressions", "parameters", "structure"]);
+const ALLOWED_TOP_LEVEL_KEYS = new Set([
+  "version",
+  "typecheck",
+  "expressions",
+  "parameters",
+  "structure",
+  "practices",
+  "dependencies",
+  "probe",
+  "guardTests",
+]);
 
 function isPlainObject(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
@@ -120,6 +132,24 @@ export async function readPolicy(ctx, policyPath, checks) {
     }
   } else {
     validateStructurePolicy(policy.structure, { required: wantsStructure });
+  }
+
+  const wantsPractices = checks.includes("practices");
+  if (policy.practices === undefined) {
+    if (wantsPractices) {
+      throw new HarnessError("INVALID_POLICY", "policy.practices is required when practices is selected");
+    }
+  } else {
+    validatePracticesPolicy(policy.practices, { required: wantsPractices });
+  }
+
+  const wantsDependencies = checks.includes("dependencies");
+  if (policy.dependencies === undefined) {
+    if (wantsDependencies) {
+      throw new HarnessError("INVALID_POLICY", "policy.dependencies is required when dependencies is selected");
+    }
+  } else {
+    validateDependenciesPolicy(policy.dependencies, { required: wantsDependencies });
   }
 
   const policyHash = createHash("sha256").update(bytes).digest("hex");
