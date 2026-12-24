@@ -6,7 +6,7 @@ import { readPolicy, validateRelativePolicyPath } from "../read-policy.mjs";
 import { HarnessError, resultOutcome, toolError } from "../result.mjs";
 import { captureSnapshot } from "./capture.mjs";
 
-const KNOWN_CHECKS = new Set(["typecheck", "expressions", "parameters"]);
+const KNOWN_CHECKS = new Set(["typecheck", "expressions", "parameters", "structure"]);
 const ALLOWED_RUN_OPTIONS = new Set([
   "repoRoot",
   "target",

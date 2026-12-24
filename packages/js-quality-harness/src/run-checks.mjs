@@ -4,6 +4,7 @@ import { checkExpressions } from "./expressions/check-expressions.mjs";
 import { checkParameters } from "./parameters/check-parameters.mjs";
 import { HarnessError, toolError } from "./result.mjs";
 import { buildRunReport, readToolMetadata, runWithSnapshotSession } from "./snapshot/session.mjs";
+import { checkStructure } from "./structure/check-structure.mjs";
 import { checkTypes } from "./typecheck/check-types.mjs";
 
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -17,6 +18,9 @@ async function resolveRunner(checkId) {
   }
   if (checkId === "parameters") {
     return (ctx, policy) => checkParameters(ctx, policy.parameters);
+  }
+  if (checkId === "structure") {
+    return (ctx, policy) => checkStructure(ctx, policy.structure);
   }
   throw new HarnessError("INVALID_ARGUMENT", `unknown check: ${String(checkId)}`);
 }

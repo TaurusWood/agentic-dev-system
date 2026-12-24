@@ -3,9 +3,10 @@ import path from "node:path";
 import { resolveExpressionPlan } from "./expressions/policy.mjs";
 import { validateParametersPolicy } from "./parameters/policy.mjs";
 import { HarnessError } from "./result.mjs";
+import { validateStructurePolicy } from "./structure/policy.mjs";
 import { parseScopeArgv } from "./typecheck/inspect-project.mjs";
 
-const ALLOWED_TOP_LEVEL_KEYS = new Set(["version", "typecheck", "expressions", "parameters"]);
+const ALLOWED_TOP_LEVEL_KEYS = new Set(["version", "typecheck", "expressions", "parameters", "structure"]);
 
 function isPlainObject(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
@@ -110,6 +111,15 @@ export async function readPolicy(ctx, policyPath, checks) {
     }
   } else {
     validateParametersPolicy(policy.parameters, { required: wantsParameters });
+  }
+
+  const wantsStructure = checks.includes("structure");
+  if (policy.structure === undefined) {
+    if (wantsStructure) {
+      throw new HarnessError("INVALID_POLICY", "policy.structure is required when structure is selected");
+    }
+  } else {
+    validateStructurePolicy(policy.structure, { required: wantsStructure });
   }
 
   const policyHash = createHash("sha256").update(bytes).digest("hex");

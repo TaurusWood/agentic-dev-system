@@ -1,6 +1,6 @@
 ---
 name: js-quality-harness
-description: Run fail-closed TypeScript, expression, and max-params quality checks on a Git repository using @tauruswood/js-quality-harness. Use when configuring quality-policy.json, running the JS/TS quality harness CLI or runChecks API, or diagnosing exit-code 1/2 violations and tool-errors.
+description: Run fail-closed TypeScript, expression, max-params, and structure quality checks on a Git repository using @tauruswood/js-quality-harness. Use when configuring quality-policy.json, running the JS/TS quality harness CLI or runChecks API, or diagnosing exit-code 1/2 violations and tool-errors.
 license: MIT
 compatibility: Requires a local checkout of TaurusWood/agentic-dev-system (packages/js-quality-harness) with its own runtime dependencies installed. Consumer package managers, TypeScript versions, and repository layouts are owned by the consumer repository.
 metadata:
@@ -10,7 +10,7 @@ metadata:
 
 # JS/TS Quality Harness
 
-Run deterministic, fail-closed `typecheck`, `expressions`, and `parameters` checks on a Git repository (`worktree`, `index`, or explicit `commit` + `base`).
+Run deterministic, fail-closed `typecheck`, `expressions`, `parameters`, and `structure` checks on a Git repository (`worktree`, `index`, or explicit `commit` + `base`).
 
 Authoritative package & specification:
 - Tool setup, exports & CLI reference: `packages/js-quality-harness/README.md`
@@ -20,7 +20,7 @@ Authoritative package & specification:
 
 - **Consumer repository owns**: its package manager, dependency installation, monorepo/workspace layout, TypeScript compiler, and any generated files or build outputs required for type-checking (e.g., workspace `dist/` artifacts or generated client types).
 - **This harness owns**:
-  - `expressions` and `parameters`: evaluated strictly over the captured Git snapshot (`worktree`, `index`, or `commit`), with no dependency on the consumer's `node_modules`.
+  - `expressions`, `parameters`, and `structure`: evaluated strictly over the captured Git snapshot (`worktree`, `index`, or `commit`), with no dependency on the consumer's `node_modules`.
   - `typecheck`: fail-closed `tsc` gate wrapper over the consumer's prepared working tree, using the consumer's own `typescript` compiler (never installing dependencies and never falling back to the harness's own `node_modules`).
 - Missing prerequisites, invalid configs, or mismatched targets always fail closed with exit `2`.
 
@@ -68,12 +68,31 @@ All paths and globs must be relative to the consumer repository root (no absolut
     "files": ["src/**/*.{ts,tsx}"],
     "ignores": [],
     "limit": 4
+  },
+  "structure": {
+    "files": ["src/**/*.{ts,tsx}"],
+    "ignores": [],
+    "rules": {
+      "oneComponentPerFile": true,
+      "maxFileLines": 250,
+      "maxFunctionLines": 80,
+      "complexity": 15,
+      "maxDepth": 2,
+      "maxComponentProps": 8,
+      "maxUseState": 3,
+      "noInlineSvg": {
+        "enabled": true,
+        "files": ["src/**/*.tsx"],
+        "ignores": ["src/components/icons/**"]
+      }
+    }
   }
 }
 ```
 
 Rules:
-- Set `"typecheck": null` only when `typecheck` is not selected; `"expressions": []` only when `expressions` is not selected; `"parameters": null` only when `parameters` is not selected.
+- Set `"typecheck": null` only when `typecheck` is not selected; `"expressions": []` only when `expressions` is not selected; `"parameters": null` only when `parameters` is not selected; `"structure"` may be omitted or `null` only when `structure` is not selected.
+- Individual entries under `structure.rules` are optional and accept `false`/`null` to disable.
 - `typecheck.scopes` argv accepts `["-p", "<relative.json>"]`, `["-p", "<relative.json>", "--noEmit"]`, or `["-b", "<optional-relative.json>"?, "--force"?]`.
 - Same expression `rule` matching the same file under both `full-file` and `changed-expression` fails with `INVALID_POLICY`.
 
@@ -84,15 +103,15 @@ node "$JS_QUALITY_HARNESS_ROOT/src/cli.mjs" \
   --repo /path/to/consumer-repo \
   --target worktree \
   --policy quality-policy.json \
-  --checks typecheck,expressions,parameters \
+  --checks typecheck,expressions,parameters,structure \
   --scopes all \
   --format json
 ```
 
 Target modes:
 - `--target worktree`: local uncommitted changes vs `HEAD` (recommended for local full checks including `typecheck`).
-- `--target index`: staged index vs `HEAD` (for pre-commit). `expressions` and `parameters` always inspect the staged snapshot even under partial staging; `typecheck` requires the working tree to match the index, otherwise it fails closed with `WORKTREE_MISMATCH`.
-- `--target <commit-sha> --base <base-sha>`: explicit commit range (for CI). `expressions` and `parameters` read directly from the commits; `typecheck` requires a clean checkout matching `<commit-sha>`, otherwise it fails closed with `WORKTREE_MISMATCH`.
+- `--target index`: staged index vs `HEAD` (for pre-commit). `expressions`, `parameters`, and `structure` always inspect the staged snapshot even under partial staging; `typecheck` requires the working tree to match the index, otherwise it fails closed with `WORKTREE_MISMATCH`.
+- `--target <commit-sha> --base <base-sha>`: explicit commit range (for CI). `expressions`, `parameters`, and `structure` read directly from the commits; `typecheck` requires a clean checkout matching `<commit-sha>`, otherwise it fails closed with `WORKTREE_MISMATCH`.
 - `--update-baseline` is always rejected; never modify `tsc-error-baseline.txt` to silence failures.
 
 ## 5. Interpret JSON v1 `RunReport` and Exit Codes
