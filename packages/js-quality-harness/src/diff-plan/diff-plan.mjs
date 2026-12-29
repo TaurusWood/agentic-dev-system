@@ -19,13 +19,20 @@ const STATE_CALL_NAMES = new Set(["useState", "atom"]);
  *   └─ Bar.tsx :: Bar({ visible, onClose })
  */
 export function parseSignaturePlan(planText) {
-  const files = new Map(); // normalizedPath -> { exports: Map<name, { props: string[] | null }> }
+  const files = new Map(); // normalizedPath -> { exports: Map<name, { props: string[] | null }>, hasOwner: boolean }
   const dirStack = [];
   let currentFile = null;
+  let currentFilePrefixLen = -1;
 
   for (const rawLine of planText.split(/\r?\n/)) {
+    const trimmedLine = rawLine.trim();
+    if (!trimmedLine || trimmedLine.startsWith("#") || trimmedLine.startsWith("```")) continue;
+
+    const annotationMatch = /\[([^\]]*)\]\s*$/.exec(rawLine);
+    const hasOwnerAnnotation = Boolean(
+      annotationMatch && /(?:^|[·|,;])\s*Owner\s*:\s*[^\s·|,;]/.test(annotationMatch[1])
+    );
     const cleaned = rawLine.replace(/\[[^\]]*\]\s*$/, "").trimEnd();
-    if (!cleaned.trim() || cleaned.trim().startsWith("#") || cleaned.trim().startsWith("```")) continue;
 
     // Determine depth from leading tree characters
     const treeMatch = /^([│\s├└─]*)\s*(.+)$/.exec(cleaned);
@@ -42,15 +49,18 @@ export function parseSignaturePlan(planText) {
       if (dirStack.length > depth) dirStack.length = depth;
       dirStack[depth] = seg;
       currentFile = null;
+      currentFilePrefixLen = -1;
       continue;
     }
 
     if (/\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/i.test(leftPart)) {
       if (dirStack.length > depth) dirStack.length = depth;
       const fullPath = [...dirStack.slice(0, depth).filter(Boolean), leftPart].join("/");
-      const entry = files.get(fullPath) ?? { exports: new Map() };
+      const entry = files.get(fullPath) ?? { exports: new Map(), hasOwner: false };
+      if (hasOwnerAnnotation) entry.hasOwner = true;
       files.set(fullPath, entry);
       currentFile = fullPath;
+      currentFilePrefixLen = prefix.length;
 
       if (rightPart) {
         parseSymbolEntry(rightPart, entry.exports);
@@ -59,7 +69,15 @@ export function parseSignaturePlan(planText) {
     }
 
     if (currentFile && /^[A-Za-z_$][\w$.]*\s*\(/.test(leftPart)) {
-      parseSymbolEntry(leftPart, files.get(currentFile).exports);
+      const entry = files.get(currentFile);
+      parseSymbolEntry(leftPart, entry.exports);
+      if (hasOwnerAnnotation) entry.hasOwner = true;
+      continue;
+    }
+
+    if (prefix.length <= currentFilePrefixLen) {
+      currentFile = null;
+      currentFilePrefixLen = -1;
     }
   }
 
@@ -183,6 +201,21 @@ export async function runDiffPlan(options, { packageRoot = path.resolve(new URL(
     });
   }
 
+  const plannedFiles = parseSignaturePlan(planText);
+  if (plannedFiles.size === 0) {
+    return buildRunReport({
+      diagnostics: [
+        toolError(
+          "INVALID_ARGUMENT",
+          `plan file '${options.planPath}' contains no recognizable planned source files; expected at least one file entry (e.g. 'src/mod/foo.ts' or '└─ Card.tsx :: Card({ title })').`
+        ),
+      ],
+      snapshot: null,
+      tool,
+      checks: [],
+    });
+  }
+
   let ctx;
   try {
     ctx = await captureSnapshot({
@@ -190,7 +223,6 @@ export async function runDiffPlan(options, { packageRoot = path.resolve(new URL(
       target: options.target ?? "worktree",
       base: options.base ?? null,
     });
-    const plannedFiles = parseSignaturePlan(planText);
     const deviations = [];
 
     for (const [relPath, expected] of plannedFiles.entries()) {
@@ -274,7 +306,7 @@ export async function runDiffPlan(options, { packageRoot = path.resolve(new URL(
         }
       }
 
-      if (actual.stateCalls.length > 0 && !planText.includes("Owner:")) {
+      if (actual.stateCalls.length > 0 && !expected.hasOwner) {
         deviations.push({
           kind: "violation",
           code: "RULE_VIOLATION",

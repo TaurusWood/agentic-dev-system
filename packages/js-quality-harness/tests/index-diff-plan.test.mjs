@@ -159,3 +159,99 @@ test("diff-plan allows private helpers and flags missing/undeclared exports, pro
     }
   );
 });
+
+test("diff-plan rejects empty, comment-only, and non-file responsibility-tree plans with tool-error", async () => {
+  await withRepo(
+    {
+      "src/mod/index.ts": "export const ok = 1;\n",
+      "blank.txt": "   \n\n",
+      "comments.txt": "# comment only\n# Owner: not a file\n",
+      "responsibility.txt": "推荐页面\n├─ 餐单展示\n└─ 条件调整\n",
+    },
+    async (repoRoot) => {
+      for (const planPath of ["blank.txt", "comments.txt", "responsibility.txt"]) {
+        const res = await runDiffPlan({ repoRoot, target: "worktree", planPath });
+        assert.equal(res.outcome, "tool-error");
+        assert.equal(res.diagnostics.length, 1);
+        assert.equal(res.diagnostics[0].kind, "tool-error");
+        assert.equal(res.diagnostics[0].code, "INVALID_ARGUMENT");
+        assert.match(res.diagnostics[0].message, /no recognizable planned source files/i);
+      }
+
+      const cliRes = await runCli(["diff-plan", "--repo", repoRoot, "--plan", "responsibility.txt"]);
+      assert.equal(cliRes.status, 2);
+      assert.equal(JSON.parse(cliRes.stdout).outcome, "tool-error");
+    }
+  );
+});
+
+test("diff-plan scopes Owner annotations strictly to their owning file entry", async () => {
+  const withState = (name) => [
+    "import { useState } from 'react';",
+    `export function ${name}() { const [v] = useState(0); return <div>{v}</div>; }`,
+    "",
+  ].join("\n");
+  const withoutState = (name) => `export function ${name}() { return <div />; }\n`;
+
+  await withRepo(
+    {
+      "plan.txt": [
+        "# Owner: top comment must not exempt files",
+        "src/mod/ [Owner: directory ignored]",
+        "├─ A.tsx :: A() [Owner: local state]",
+        "├─ C.tsx",
+        "│  └─ useC() [Owner: React Query]",
+        "├─ EmptyOwner.tsx :: EmptyOwner() [Owner:   ]",
+        "├─ DelimOwner.tsx :: DelimOwner() [Owner:   · UI]",
+        "├─ B.tsx :: B()",
+        "├─ note [Owner: prose]",
+        "",
+      ].join("\n"),
+      "src/mod/A.tsx": withState("A"),
+      "src/mod/C.tsx": [
+        "import { useState } from 'react';",
+        "export function useC() { return useState(0); }",
+        "",
+      ].join("\n"),
+      "src/mod/EmptyOwner.tsx": withState("EmptyOwner"),
+      "src/mod/DelimOwner.tsx": withState("DelimOwner"),
+      "src/mod/B.tsx": withState("B"),
+    },
+    async (repoRoot) => {
+      const bad = await runDiffPlan({ repoRoot, target: "worktree", planPath: "plan.txt" });
+      assert.equal(bad.outcome, "violation");
+      const undeclaredStatePaths = bad.checks[0].diagnostics
+        .filter((d) => d.rule === "diff-plan/undeclared-state")
+        .map((d) => d.path)
+        .sort();
+      assert.deepEqual(undeclaredStatePaths, ["src/mod/B.tsx", "src/mod/DelimOwner.tsx", "src/mod/EmptyOwner.tsx"]);
+
+      await writeFile(path.join(repoRoot, "src/mod/B.tsx"), withoutState("B"));
+      await writeFile(path.join(repoRoot, "src/mod/EmptyOwner.tsx"), withoutState("EmptyOwner"));
+      await writeFile(path.join(repoRoot, "src/mod/DelimOwner.tsx"), withoutState("DelimOwner"));
+      const ok = await runDiffPlan({ repoRoot, target: "worktree", planPath: "plan.txt" });
+      assert.equal(ok.outcome, "pass");
+    }
+  );
+});
+
+test("diff-plan preserves unindented symbol declarations after a file entry", async () => {
+  await withRepo(
+    {
+      "flat-plan.txt": [
+        "src/Card.tsx",
+        "Card({title})",
+        "Required()",
+        "",
+      ].join("\n"),
+      "src/Card.tsx": "export function Card({ wrong }: { wrong: string }) { return <div>{wrong}</div>; }\n",
+    },
+    async (repoRoot) => {
+      const res = await runDiffPlan({ repoRoot, target: "worktree", planPath: "flat-plan.txt" });
+      assert.equal(res.outcome, "violation");
+      const rules = new Set(res.checks[0].diagnostics.map((d) => d.rule));
+      assert.ok(rules.has("diff-plan/props-mismatch"));
+      assert.ok(rules.has("diff-plan/missing-export"));
+    }
+  );
+});

@@ -36,7 +36,8 @@ This file is the canonical runtime source for stage authority. Use these contrac
 **Owns**
 - mapping frozen product intent onto the actual codebase
 - for consequential changes to existing code, identifying root cause/change impact and any necessary adjustments to existing ownership or boundaries
-- technical terminology and module ownership
+- technical terminology, module ownership, and—for complex pages or multi-block modules with independent flows or state owners—sub-block responsibilities, composition hierarchy, consumer relationships, and interfaces rather than stopping at the page root
+- proportionate design representation: keep existing structure for simple pages or localized changes; sketch business responsibility boundaries or only contested/stateful subtrees for complex modules; reserve file/signature trees (and optional `diff-plan` checks) for cases where concrete paths, exports, or public signatures are themselves design constraints, leaving private components, hooks, helpers, and styles to Coding
 - public contracts and invariants
 - state/data flow and integration boundaries
 - agent-sized task slicing, dependency edges, and write scopes precise enough for safe scheduling
@@ -53,6 +54,7 @@ This file is the canonical runtime source for stage authority. Use these contrac
 - redefine user-visible behavior
 - write production implementation unless explicitly requested as a prototype
 - create tests as a substitute for design
+- pre-specify exhaustive file layouts, directory trees, or private splits when responsibility and boundary clarity do not require them
 
 **Must stop when**
 - product intent is contradictory or a cross-module change would alter product scope
@@ -105,6 +107,7 @@ Only tasks with `test_mode: independent` enter this stage. Routine UI/CRUD tasks
 **Owns**
 - the smallest justified change satisfying frozen product/design contracts and any applicable frozen test contract
 - for existing-code edits, confirming the owning responsibility and distinguishing the root cause from the nearest symptom before choosing the edit location
+- organizing private components, hooks, helpers, and co-located styles within the assigned boundary so directories and files express business responsibility, change reason, composition hierarchy, and actual consumers (rather than grouping unrelated files into a generic `components/` folder)
 - targeted tests within assigned scope when `test_mode: inline`
 
 **May change**
@@ -123,6 +126,7 @@ Only tasks with `test_mode: independent` enter this stage. Routine UI/CRUD tasks
 - silently change external module contracts
 - solve unrelated backlog items
 - add speculative abstraction or fallback that weakens failure semantics
+- mask missing upstream semantic convergence in a consumer merely by extracting local variables, helpers, or reordering branches when the underlying rule or state ownership belongs upstream
 
 **Must stop when**
 - any required freeze-integrity preflight fails
@@ -140,7 +144,7 @@ Only tasks with `test_mode: independent` enter this stage. Routine UI/CRUD tasks
 
 **Owns**
 - independent conformance review of one completed module task
-- architecture-delta review of changed responsibilities, rule/state ownership, side effects, and dependency boundaries against the declared base revision
+- architecture-delta review of changed responsibilities, structural hierarchy, rule/state ownership, side effects, and dependency boundaries against the declared base revision
 
 **May change**
 - normally nothing; review first unless explicitly asked to fix after findings
@@ -165,6 +169,7 @@ Only tasks with `test_mode: independent` enter this stage. Routine UI/CRUD tasks
 - passing unit tests are not treated as proof of end-to-end business acceptance
 - findings are evidence-based and ordered by severity
 - material new or aggravated coupling is tied to a specific diff, violated ownership/contract, and reachable impact; unchanged legacy debt is reported only when relevant and is not automatically blocking
+- when a change introduces complex consumer conditions, repeated null/type checks, or scattered state flags, trace whether semantic convergence belongs at the data boundary, domain transform, or rule/state owner—judging by duplicated decision-making or error risk rather than branch count, while preserving legitimate boundary parsing, TypeScript narrowing, local UI checks, valid independent state combinations, and necessary early returns/error handling
 - verdict is explicit: PASS / PASS_WITH_NOTES / CHANGES_REQUIRED / FREEZE_BREAK_REQUIRED
 
 ## Integration / Top-level Coding

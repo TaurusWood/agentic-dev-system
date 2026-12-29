@@ -83,21 +83,20 @@ function validateContext(ctx) {
   }
 }
 
-function buildRulesForFile(rules, relPath) {
+function buildRulesForFile(rules, { inMainScope, includeNoSkippedTests }) {
   const active = {};
-  if (rules.noSilentCatch) active["harness/no-silent-catch"] = "error";
-  if (rules.conditionInputs !== null) active["harness/condition-inputs"] = ["error", { max: rules.conditionInputs }];
-  if (rules.cognitiveComplexity !== null) active["harness/cognitive-complexity"] = ["error", { max: rules.cognitiveComplexity }];
-  if (rules.maxCommentLines !== null) active["harness/max-comment-lines"] = ["error", { max: rules.maxCommentLines }];
-  if (rules.banTsComment) active["harness/ban-ts-comment"] = "error";
-  if (rules.noNestedComponent) active["harness/no-nested-component"] = "error";
-  if (rules.noArrayIndexKey) active["harness/no-array-index-key"] = "error";
-  if (rules.noRenderRefAccess) active["harness/no-render-ref-access"] = "error";
-  if (rules.noTimerAbuse) active["harness/no-timer-abuse"] = "error";
-  if (
-    rules.noSkippedTests.enabled &&
-    matchesEslintGlobs(relPath, rules.noSkippedTests.files, rules.noSkippedTests.ignores)
-  ) {
+  if (inMainScope) {
+    if (rules.noSilentCatch) active["harness/no-silent-catch"] = "error";
+    if (rules.conditionInputs !== null) active["harness/condition-inputs"] = ["error", { max: rules.conditionInputs }];
+    if (rules.cognitiveComplexity !== null) active["harness/cognitive-complexity"] = ["error", { max: rules.cognitiveComplexity }];
+    if (rules.maxCommentLines !== null) active["harness/max-comment-lines"] = ["error", { max: rules.maxCommentLines }];
+    if (rules.banTsComment) active["harness/ban-ts-comment"] = "error";
+    if (rules.noNestedComponent) active["harness/no-nested-component"] = "error";
+    if (rules.noArrayIndexKey) active["harness/no-array-index-key"] = "error";
+    if (rules.noRenderRefAccess) active["harness/no-render-ref-access"] = "error";
+    if (rules.noTimerAbuse) active["harness/no-timer-abuse"] = "error";
+  }
+  if (includeNoSkippedTests) {
     active["harness/no-skipped-tests"] = "error";
   }
   return active;
@@ -140,10 +139,17 @@ export async function checkPractices(ctx, policy) {
   }
 
   let filesExamined = 0;
+  const noSkipped = validated.rules.noSkippedTests;
+  const hasDedicatedNoSkippedScope = noSkipped.enabled && noSkipped.hasExplicitFiles;
 
   for (const fileEntry of ctx.afterFiles) {
     const relPath = fileEntry.path;
-    if (!matchesEslintGlobs(relPath, validated.files, validated.ignores)) continue;
+    const inMainScope = matchesEslintGlobs(relPath, validated.files, validated.ignores);
+    const includeNoSkippedTests =
+      noSkipped.enabled &&
+      (inMainScope || hasDedicatedNoSkippedScope) &&
+      matchesEslintGlobs(relPath, noSkipped.files, noSkipped.ignores);
+    if (!inMainScope && !includeNoSkippedTests) continue;
 
     const bytes = await ctx.readAfter(relPath);
     if (bytes === null) continue;
@@ -166,7 +172,7 @@ export async function checkPractices(ctx, policy) {
       continue;
     }
 
-    const activeRules = buildRulesForFile(validated.rules, relPath);
+    const activeRules = buildRulesForFile(validated.rules, { inMainScope, includeNoSkippedTests });
     if (Object.keys(activeRules).length === 0) continue;
 
     const parsed = parseAndLintWithEslint(relPath, text, {

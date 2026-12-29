@@ -87,10 +87,10 @@ function validateIntOrDisabled(value, label, { min, defaultValue }) {
 function validateNoSkippedTests(value) {
   const defaultFiles = [...DEFAULT_PRACTICES_RULES.noSkippedTests.files];
   if (value === undefined || value === true) {
-    return { enabled: true, files: defaultFiles, ignores: [] };
+    return { enabled: true, files: defaultFiles, ignores: [], hasExplicitFiles: false };
   }
   if (value === false || value === null) {
-    return { enabled: false, files: defaultFiles, ignores: [] };
+    return { enabled: false, files: defaultFiles, ignores: [], hasExplicitFiles: false };
   }
   if (!isPlainObject(value)) {
     throw new HarnessError("INVALID_POLICY", "practices.rules.noSkippedTests must be a boolean, null, or object");
@@ -104,11 +104,12 @@ function validateNoSkippedTests(value) {
   if (typeof enabled !== "boolean") {
     throw new HarnessError("INVALID_POLICY", "practices.rules.noSkippedTests.enabled must be a boolean");
   }
-  const files = value.files === undefined ? defaultFiles : value.files;
+  const hasExplicitFiles = value.files !== undefined;
+  const files = hasExplicitFiles ? value.files : defaultFiles;
   validateGlobArray(files, "practices.rules.noSkippedTests.files", { allowEmpty: false });
   const ignores = value.ignores === undefined ? [] : value.ignores;
   validateGlobArray(ignores, "practices.rules.noSkippedTests.ignores", { allowEmpty: true });
-  return { enabled, files: [...files], ignores: [...ignores] };
+  return { enabled, files: [...files], ignores: [...ignores], hasExplicitFiles };
 }
 
 export function validatePracticesPolicy(practices, { required = true } = {}) {
