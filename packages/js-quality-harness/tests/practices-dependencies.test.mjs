@@ -267,6 +267,246 @@ test("dependencies detects cycles, deep component imports, restricted imports/gl
   assert.equal(res.diagnostics.filter((d) => d.path === "src/infra/http.ts").length, 0);
 });
 
+test("practices supports explicit noSkippedTests scope without widening defaults or running production rules on test-only files", async () => {
+  assert.equal(validatePracticesPolicy({ files: ["src/**/*.ts"] }).rules.noSkippedTests.hasExplicitFiles, false);
+  assert.equal(
+    validatePracticesPolicy({ files: ["src/**/*.ts"], rules: { noSkippedTests: true } }).rules.noSkippedTests.hasExplicitFiles,
+    false
+  );
+  assert.equal(
+    validatePracticesPolicy({ files: ["src/**/*.ts"], rules: { noSkippedTests: { enabled: true } } }).rules.noSkippedTests.hasExplicitFiles,
+    false
+  );
+  assert.equal(
+    validatePracticesPolicy({ files: ["src/**/*.ts"], rules: { noSkippedTests: { files: ["src/**/*.test.ts"] } } }).rules.noSkippedTests.hasExplicitFiles,
+    true
+  );
+
+  const testTriggers = [
+    "// line 1",
+    "// line 2",
+    "// line 3",
+    "// line 4",
+    "export function helper(a: boolean, b: boolean, c: boolean, d: boolean, e: boolean) {",
+    "  try { if (a && b && c && d && e) return [1]; } catch { return []; }",
+    "  return [2];",
+    "}",
+  ].join("\n");
+
+  const ctx = makeMemoryContext({
+    "src/skipped.test.ts": `import { it } from 'node:test';\n${testTriggers}\nit.skip('skipped', () => {});\n`,
+    "src/clean.test.ts": `import { it } from 'node:test';\n${testTriggers}\nit('ok', () => {});\n`,
+    "src/ignored.test.ts": "import { it } from 'node:test';\nit.skip('ignored', () => {});\n",
+    "src/prod.ts": "export function load() { try { return [1]; } catch { return []; } }\n",
+  });
+
+  const explicitRes = await checkPractices(ctx, {
+    files: ["src/**/*.ts"],
+    ignores: ["src/**/*.test.ts"],
+    rules: {
+      ...allPracticesOff(),
+      noSilentCatch: true,
+      conditionInputs: 4,
+      cognitiveComplexity: 5,
+      maxCommentLines: 3,
+      noSkippedTests: {
+        enabled: true,
+        files: ["src/**/*.test.ts"],
+        ignores: ["src/ignored.test.ts"],
+      },
+    },
+  });
+
+  assert.equal(explicitRes.outcome, "violation");
+  assert.equal(explicitRes.filesExamined, 3);
+  assert.deepEqual(
+    explicitRes.diagnostics.map((d) => [d.path, d.rule]),
+    [
+      ["src/prod.ts", "harness/no-silent-catch"],
+      ["src/skipped.test.ts", "harness/no-skipped-tests"],
+    ]
+  );
+
+  const overlapRes = await checkPractices(ctx, {
+    files: ["src/**/*.ts"],
+    ignores: ["src/clean.test.ts", "src/ignored.test.ts", "src/prod.ts"],
+    rules: {
+      ...allPracticesOff(),
+      noSilentCatch: true,
+      noSkippedTests: {
+        enabled: true,
+        files: ["src/**/*.test.ts"],
+        ignores: ["src/clean.test.ts", "src/ignored.test.ts"],
+      },
+    },
+  });
+
+  assert.equal(overlapRes.filesExamined, 1);
+  assert.deepEqual(
+    overlapRes.diagnostics.map((d) => [d.path, d.rule]),
+    [
+      ["src/skipped.test.ts", "harness/no-silent-catch"],
+      ["src/skipped.test.ts", "harness/no-skipped-tests"],
+    ]
+  );
+
+  const { noSkippedTests: _defaultOff, ...otherPracticesOff } = allPracticesOff();
+
+  const omittedInScopeRes = await checkPractices(ctx, {
+    files: ["src/**/*.ts"],
+    ignores: ["src/clean.test.ts", "src/ignored.test.ts", "src/prod.ts"],
+    rules: {
+      ...otherPracticesOff,
+      noSilentCatch: true,
+    },
+  });
+  assert.equal(omittedInScopeRes.filesExamined, 1);
+  assert.deepEqual(
+    omittedInScopeRes.diagnostics.map((d) => [d.path, d.rule]),
+    [
+      ["src/skipped.test.ts", "harness/no-silent-catch"],
+      ["src/skipped.test.ts", "harness/no-skipped-tests"],
+    ]
+  );
+
+  const disabledInScopeRes = await checkPractices(ctx, {
+    files: ["src/**/*.ts"],
+    ignores: ["src/clean.test.ts", "src/ignored.test.ts", "src/prod.ts"],
+    rules: {
+      ...otherPracticesOff,
+      noSilentCatch: true,
+      noSkippedTests: false,
+    },
+  });
+  assert.equal(disabledInScopeRes.filesExamined, 1);
+  assert.deepEqual(
+    disabledInScopeRes.diagnostics.map((d) => [d.path, d.rule]),
+    [["src/skipped.test.ts", "harness/no-silent-catch"]]
+  );
+
+  for (const noSkippedTests of [undefined, true, { enabled: true }, { enabled: false, files: ["src/**/*.test.ts"] }]) {
+    const compatRules = {
+      ...otherPracticesOff,
+      noSilentCatch: true,
+      ...(noSkippedTests === undefined ? {} : { noSkippedTests }),
+    };
+    if (noSkippedTests === undefined) {
+      assert.equal(Object.hasOwn(compatRules, "noSkippedTests"), false);
+    }
+    const compatRes = await checkPractices(ctx, {
+      files: ["src/**/*.ts"],
+      ignores: ["src/**/*.test.ts"],
+      rules: compatRules,
+    });
+    assert.equal(compatRes.filesExamined, 1);
+    assert.deepEqual(
+      compatRes.diagnostics.map((d) => [d.path, d.rule]),
+      [["src/prod.ts", "harness/no-silent-catch"]]
+    );
+  }
+});
+
+test("dependencies restrictedImports matches wildcard prefixes with trailing /** or /* while preserving general * compatibility", async () => {
+  const ctx = makeMemoryContext({
+    "src/internal/secret.ts": "export const secret = 1;\n",
+    "src/cli/color-audit-cli.ts": "export const runCli = 1;\n",
+    "src/pages/helper.ts": "export const helper = 2;\n",
+    "src/modules/recommendation-session/nested/example.ts": [
+      "import '../../../cli/color-audit-cli.js';",
+      "export const nested = 1;",
+      "",
+    ].join("\n"),
+    "src/star-only/index.ts": [
+      "import '@what-to-eat/contracts/src';",
+      "import '@what-to-eat/contracts/src/sub';",
+      "import '@what-to-eat/contracts/public/src/sub';",
+      "",
+    ].join("\n"),
+    "src/pages/home.ts": [
+      "import '@what-to-eat/contracts/src';",
+      "import '@what-to-eat/contracts/src/abc';",
+      "import '@what-to-eat/contracts/src/a/b';",
+      "import '@what-to-eat/contracts/dist';",
+      "import '@what-to-eat/contracts/dist/index.js';",
+      "import '@what-to-eat/contracts/dist/a/b.js';",
+      "import '@what-to-eat/database';",
+      "import '@what-to-eat/database/client';",
+      "import '@prisma/client';",
+      "import '@prisma/client/runtime';",
+      "import 'node:fs';",
+      "import 'node:fs/promises';",
+      "import { secret } from '../internal/secret.js';",
+      "import '@what-to-eat/contracts';",
+      "import '@what-to-eat/contracts/src-other';",
+      "import '@what-to-eat/contracts/public/src/a';",
+      "import '@other/contracts/src/a';",
+      "import '@what-to-eat/contracts/dist-other';",
+      "import '@what-to-eat/contracts/public/dist/a';",
+      "import { helper } from './helper.js';",
+      "export async function load() { await import('@what-to-eat/contracts/src/lazy'); return [secret, helper]; }",
+      "",
+    ].join("\n"),
+  });
+
+  const res = await checkDependencies(ctx, {
+    files: ["src/**/*.ts"],
+    noCircular: false,
+    restrictedImports: [
+      {
+        name: "boundary",
+        from: ["src/pages/**/*.ts"],
+        disallow: [
+          "@what-to-eat/*/src/**",
+          "@what-to-eat/*/dist/**",
+          "@what-to-eat/database",
+          "@what-to-eat/database/**",
+          "@prisma/*",
+          "node:*",
+          "src/internal/**",
+        ],
+      },
+      {
+        name: "star-child-only",
+        from: ["src/star-only/index.ts"],
+        disallow: ["@what-to-eat/*/src/*"],
+      },
+      {
+        name: "online-modules-no-cli",
+        from: ["src/modules/**/*.ts"],
+        disallow: ["../../cli/*", "../cli/*", "*/*-cli.js", "./*-cli.js"],
+      },
+    ],
+  });
+
+  assert.equal(res.outcome, "violation");
+  const blocked = res.diagnostics
+    .filter((d) => d.rule === "harness/no-restricted-imports")
+    .map((d) => [d.path, d.message.match(/^Importing '([^']+)'/)?.[1]])
+    .sort(([pa, ma], [pb, mb]) => pa.localeCompare(pb) || (ma ?? "").localeCompare(mb ?? ""));
+
+  assert.deepEqual(
+    blocked,
+    [
+      ["src/modules/recommendation-session/nested/example.ts", "../../../cli/color-audit-cli.js"],
+      ["src/pages/home.ts", "../internal/secret.js"],
+      ["src/pages/home.ts", "@prisma/client"],
+      ["src/pages/home.ts", "@prisma/client/runtime"],
+      ["src/pages/home.ts", "@what-to-eat/contracts/dist"],
+      ["src/pages/home.ts", "@what-to-eat/contracts/dist/a/b.js"],
+      ["src/pages/home.ts", "@what-to-eat/contracts/dist/index.js"],
+      ["src/pages/home.ts", "@what-to-eat/contracts/src"],
+      ["src/pages/home.ts", "@what-to-eat/contracts/src/a/b"],
+      ["src/pages/home.ts", "@what-to-eat/contracts/src/abc"],
+      ["src/pages/home.ts", "@what-to-eat/contracts/src/lazy"],
+      ["src/pages/home.ts", "@what-to-eat/database"],
+      ["src/pages/home.ts", "@what-to-eat/database/client"],
+      ["src/pages/home.ts", "node:fs"],
+      ["src/pages/home.ts", "node:fs/promises"],
+      ["src/star-only/index.ts", "@what-to-eat/contracts/src/sub"],
+    ].sort(([pa, ma], [pb, mb]) => pa.localeCompare(pb) || (ma ?? "").localeCompare(mb ?? ""))
+  );
+});
+
 test("practices and dependencies integrate with runChecks snapshot session and fail closed on SYNTAX_ERROR", async () => {
   const repoRoot = await mkdtemp(path.join(tmpdir(), "prac-dep-repo-"));
   try {

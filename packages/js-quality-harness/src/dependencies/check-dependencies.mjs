@@ -249,28 +249,45 @@ export function resolveModuleSpecifier(fromPath, specifier, fileSet, aliases = [
   return null;
 }
 
+function escapeRegex(value) {
+  return value.replace(/[.+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function compileWildcardPrefix(prefix) {
+  return prefix
+    .split("/")
+    .map((segment) => {
+      if (segment === "*") return "[^/]+";
+      if (segment === "**") return ".*";
+      return escapeRegex(segment).replaceAll("*", "[^/]*");
+    })
+    .join("/");
+}
+
 function matchDisallowPattern(specifier, resolvedPath, pattern) {
   const trimmed = pattern.trim();
+  const testCandidates = (predicate) => predicate(specifier) || (resolvedPath ? predicate(resolvedPath) : false);
   if (trimmed.endsWith("/**")) {
     const prefix = trimmed.slice(0, -3);
-    if (specifier === prefix || specifier.startsWith(`${prefix}/`)) return true;
-    if (resolvedPath && (resolvedPath === prefix || resolvedPath.startsWith(`${prefix}/`))) return true;
-    return false;
+    if (!prefix.includes("*")) {
+      return testCandidates((c) => c === prefix || c.startsWith(`${prefix}/`));
+    }
+    const re = new RegExp(`^${compileWildcardPrefix(prefix)}(?:/.*)?$`);
+    return testCandidates((c) => re.test(c));
   }
   if (trimmed.endsWith("/*")) {
     const prefix = trimmed.slice(0, -2);
-    if (specifier.startsWith(`${prefix}/`)) return true;
-    if (resolvedPath && resolvedPath.startsWith(`${prefix}/`)) return true;
-    return false;
+    if (!prefix.includes("*")) {
+      return testCandidates((c) => c.startsWith(`${prefix}/`));
+    }
+    const re = new RegExp(`^${compileWildcardPrefix(prefix)}/.+$`);
+    return testCandidates((c) => re.test(c));
   }
   if (trimmed.includes("*")) {
-    const escaped = trimmed.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replaceAll("*", ".*");
-    const re = new RegExp(`^${escaped}$`);
-    return re.test(specifier) || (resolvedPath ? re.test(resolvedPath) : false);
+    const re = new RegExp(`^${escapeRegex(trimmed).replaceAll("*", ".*")}$`);
+    return testCandidates((c) => re.test(c));
   }
-  if (specifier === trimmed || specifier.startsWith(`${trimmed}/`)) return true;
-  if (resolvedPath && (resolvedPath === trimmed || resolvedPath.startsWith(`${trimmed}/`))) return true;
-  return false;
+  return testCandidates((c) => c === trimmed || c.startsWith(`${trimmed}/`));
 }
 
 function findComponentDirRoot(targetPath, componentDirRoots) {
