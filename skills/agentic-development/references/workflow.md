@@ -43,6 +43,15 @@ For mixed requests, identify the primary intent and note any consequential secon
 
 `task_type`, **entry stage**, and `test_mode` are independent decisions. Keep other simple maintenance tasks on the smallest applicable existing route; do not grow a new lifecycle stage or a large conventional-commit taxonomy merely to classify them.
 
+## Product-aligned proportionality (design, changes, and review)
+
+This principle applies across new design, existing-code changes, and review-finding adjudication without adding new stages or documents:
+
+- Locate only the parts that affect the current judgment from approved artifacts or existing project contracts: target user/task, supported scope, explicit non-goals, accepted limitations (and their preconditions), and preserved invariants. No standalone positioning doc is required. For pure technical work, use the stated engineering goal, existing consumers, and preserved behavior.
+- Before introducing a mechanism with material ongoing cost (e.g., new persistent state, generic extension layers, cross-module recovery protocols) or raising a blocking recommendation, ask: which current commitment does omitting it break, on what reachable path, with what consequence, and why are existing capabilities or a simpler approach insufficient? Static evidence suffices; incident history or probability numbers are not required. Compare added state, dependencies, cross-module ownership, and maintenance cost concisely.
+- Unmentioned does not mean excluded, nor does it automatically create a new requirement. Close evidence gaps with the smallest check first. Escalate to the human only when a choice materially affects scope, acceptance, or a significant risk trade-off; if a severe risk cannot be safely ruled out due to missing evidence, report the blocker and recovery condition.
+- Mainline priority never waives explicit contracts, permissions, security, data integrity, mandatory external constraints, or real regressions to existing consumers. Cost guides *how* to satisfy a required safeguard, never *whether* to keep it.
+
 ## Entry A — feature / version iteration
 
 Use PRD when user-visible behavior, gameplay, UX, information hierarchy, or scope is still being decided.

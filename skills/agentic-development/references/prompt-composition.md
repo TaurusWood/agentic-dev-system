@@ -20,6 +20,8 @@ Use only the minimum necessary inputs:
 - current code/tests needed to locate the task;
 - task packet, declared scope, dependencies, validation commands, and test evidence when known.
 
+For design or review prompts, include only the sections, paths, and revisions needed to locate adjudication criteria and state whether referenced artifacts are unfrozen drafts or frozen inputs. For review/audit prompts only (draft cross-review, Module CR, Final CR), also specify the audit scope and read-only authority. For re-reviews, include the prior decision basis and what changed. Keep independent reviews fact-based—do not pass the author's private reasoning or ask the reviewer to agree with a preferred conclusion. When an external reviewer cannot access the repository, supply minimum verbatim excerpts, revisions, and relevant diffs, and mark what cannot be independently re-checked; missing material is never a passing review.
+
 Do not paste the whole project history into the prompt.
 
 ## Composition structure
@@ -139,7 +141,7 @@ Rule of thumb:
 
 ## Delegated continuation
 
-When the runtime can create the isolated reasoning context required by `workflow.md`, a standardized execution prompt is primarily a delegation payload, not a mandatory human handoff. The coordinator should launch the next eligible bounded stage automatically unless a canonical orchestrator stop reason requires control to return to the human.
+When the runtime can create the isolated reasoning context required by `workflow.md`, a standardized execution prompt is primarily a delegation payload, not a mandatory human handoff. The coordinator should launch the next eligible bounded stage automatically unless a canonical orchestrator stop reason requires control to return to the human. Delegated review payloads follow the same fact-based, draft-vs-frozen, and no-private-reasoning rules in `Inputs`.
 
 Prompt composition does not decide whether tasks may be batched, parallelized, or reviewed in the same context; those execution semantics come from `workflow.md`.
 
