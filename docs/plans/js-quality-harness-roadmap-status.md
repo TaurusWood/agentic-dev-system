@@ -17,7 +17,7 @@
 | `practices` L1 实践与 React/错误/测试完整性规则（11 项） | `src/practices/**` | `check --checks practices` | `tests/practices-dependencies.test.mjs` |
 | `dependencies` 纯 AST 依赖环/目录入口/受限导入与全局/未用导出 | `src/dependencies/**` | `check --checks dependencies` | `tests/practices-dependencies.test.mjs` |
 | 子系统 B Tier B 探针、基线差分与可信台账 | `src/probe/**` | `probe` / `approve` / `verify` | `tests/probe-ledger.test.mjs` |
-| 子系统 C L2 链路窄审 Skill | `skills/js-chain-review/SKILL.md` | Skill 规范 | `scripts/check-protocol-drift.mjs` |
+| 子系统 C L2 链路窄审 Skill | 已于 2026-12-30 移除（`js-quality-harness` 已切换至轻量路线） | — | — |
 | 子系统 D 多根节点测试支撑依赖冻结 | `src/guard-tests/**` | `guard-tests` | `tests/guard-tests.test.mjs` |
 | 子系统 E 模块结构与规则测试索引（含两类盲区标记） | `src/index/build-index.mjs` | `index [--write \| --check]` | `tests/index-diff-plan.test.mjs` |
 | 子系统 A 1 页签名级结构树偏差检查 | `src/diff-plan/diff-plan.mjs` | `diff-plan --plan <file>` | `tests/index-diff-plan.test.mjs` |
