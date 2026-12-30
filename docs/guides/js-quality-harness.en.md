@@ -1,102 +1,44 @@
-# JS/TS Quality Harness Guide
+# JS/TS Quality Harness Guide (Lightweight)
 
-[`packages/js-quality-harness`](../../packages/js-quality-harness/README.md) is the standalone Phase 0A quality-check package built in this repository. It runs fail-closed TypeScript, expression, and parameter-count checks over a single immutable Git snapshot session.
+> Current Skill entrypoint: [skills/js-quality-harness/SKILL.md](../../skills/js-quality-harness/SKILL.md).
+> The legacy experimental package [`packages/js-quality-harness`](../../packages/js-quality-harness/README.md) is kept for reference only; it is no longer required for Skill distribution and is not published as an npm package.
 
-> Authoritative specification: [Phase 0A implementation spec](../plans/js-quality-harness-phase0.md). This guide covers quick start and usage.
+## 1. Design boundaries
 
-## 1. What it provides
+- **Reuse consumer tooling**: Resolves and runs the consumer repository's own `eslint`, `typescript`, and existing configs (`eslint.config.*` / `.eslintrc.*`, `tsconfig*.json`).
+- **Orchestrate, summarize, report**: Coordinates checks, applies an optional read-only TS baseline, aggregates counts, and emits actionable feedback without bundling `eslint`, `typescript-eslint`, or custom AST rules.
+- **Fail closed on missing prerequisites**: Exits `2` with an explicit install hint when `eslint`, `typescript`, or configs are missing. **Never auto-installs packages.**
+- **Distributed with the Skill via Git**: Zero-dependency ESM scripts live directly under `skills/js-quality-harness/scripts/`.
 
-- **Single immutable snapshot**: Captures `worktree`, `index`, or explicit `commit` + `base` once, computes `targetIdentity`, shares that snapshot across all selected checks, and re-verifies the original input before reporting (`INPUT_CHANGED` / exit `2` on mid-run changes).
-- **Isolated dependency preparation**: When `typecheck` is selected, installs consumer dependencies offline inside a disposable tree via `pnpm install --frozen-lockfile --offline --ignore-scripts` without reusing or modifying the consumer's `node_modules`.
-- **Fail-closed classification**: Separates rule/type violations (exit `1`) from configuration, baseline, process, syntax, or ambiguity errors (exit `2`), and rejects `--update-baseline`.
-
-## 2. Included checks
-
-| Check | Coverage |
-| --- | --- |
-| `typecheck` | Config-graph preflight (`extends` / `references` / output confinement), read-only baseline matching, and strict `tsc` process/output classification |
-| `expressions` | `no-nested-ternary`, `harness/no-mixed-conditional`, and `harness/no-conditional-object` with `full-file` and `changed-expression` modes (including `+b,0` pure-deletion gaps and unchanged-diff token mapping) |
-| `parameters` | Core `max-params` (`countThis: "except-void"`), 1-to-1 function pairing (`stable-owner`, `unchanged-span`, `unique-structure`), and `INCOMPARABLE` ambiguity detection |
-
-Current status: `T1`–`T4` are implemented and independently reviewed in this repository (`30/30` tests passing); `T5` (thin integration in REIO and real CI verification) is blocked on REIO frozen dependencies and CI prerequisites.
-
-## 3. Setup and tests
-
-Verify pinned `pnpm@10.6.5` and install tool dependencies offline inside `packages/js-quality-harness`:
+## 2. Quick start
 
 ```bash
-cd packages/js-quality-harness
-COREPACK_ENABLE_DOWNLOAD_PROMPT=0 COREPACK_ENABLE_NETWORK=0 pnpm --version
-COREPACK_ENABLE_DOWNLOAD_PROMPT=0 COREPACK_ENABLE_NETWORK=0 pnpm install --frozen-lockfile --offline --ignore-scripts
+# Run eslint + typecheck with human-readable summary
+node .agents/skills/js-quality-harness/scripts/cli.mjs --repo . --format text
+
+# Lint only changed/untracked JS/TS files vs HEAD
+node .agents/skills/js-quality-harness/scripts/cli.mjs --repo . --checks eslint --changed --format text
+
+# Default JSON output
+node .agents/skills/js-quality-harness/scripts/cli.mjs --repo . --checks eslint,typecheck
 ```
 
-Run the test suite from the repository root:
+## 3. Optional `quality-policy.json` (`version: 1`)
+
+No policy file is required for standard repositories:
+- `eslint` auto-detects repo config;
+- `typecheck` defaults to `["-b"]` when `tsconfig.json` has `references`, otherwise `["-p", "tsconfig.json", "--noEmit"]`.
+
+Pass `--policy <rel-path>` only to override defaults (`config`, `files`, `maxWarnings`, `scopes`, or read-only `baseline`). See [SKILL.md](../../skills/js-quality-harness/SKILL.md).
+
+## 4. Exit codes and tests
+
+- `0` (`pass`): All selected checks passed.
+- `1` (`violation`): Fixable ESLint or TypeScript violations.
+- `2` (`tool-error`): Missing dependency (`MISSING_DEPENDENCY`), config/baseline error, syntax error, or process/output failure.
+
+Run the repository tests:
 
 ```bash
-node --test packages/js-quality-harness/tests/*.test.mjs
+node --test scripts/check-js-quality-harness.test.mjs
 ```
-
-## 4. CLI and programmatic usage
-
-### CLI
-
-```bash
-node packages/js-quality-harness/src/cli.mjs \
-  --repo /path/to/consumer-repo \
-  --target worktree \
-  --policy quality-policy.json \
-  --checks typecheck,expressions,parameters \
-  --scopes all \
-  --prepare-dependencies offline-install \
-  --format json
-```
-
-- **Commit target**: Pass `--target <commit-sha> --base <base-sha>`.
-- **AST-only runs**: When running only `expressions` and/or `parameters`, pass `--prepare-dependencies none` (and `--scopes all` or omit `--scopes`).
-- **Output & exit codes**: `stdout` emits a single JSON v1 `RunReport`; `stderr` receives tool-error summaries. Exit `0` = pass, `1` = violation, `2` = tool-error.
-
-### Programmatic API
-
-```js
-import { runChecks } from "@tauruswood/js-quality-harness";
-
-const report = await runChecks({
-  repoRoot: "/path/to/consumer-repo",
-  target: "worktree",
-  policyPath: "quality-policy.json",
-  checks: ["typecheck", "expressions", "parameters"],
-  scopes: ["all"],
-  prepareDependencies: "offline-install",
-});
-```
-
-## 5. Policy file (`quality-policy.json`)
-
-```json
-{
-  "version": 1,
-  "typecheck": {
-    "baseline": "scripts/tsc-error-baseline.txt",
-    "timeoutMs": 300000,
-    "scopes": {
-      "app": ["-b", "--force"],
-      "test": ["-p", "tsconfig.test.json"]
-    }
-  },
-  "expressions": [
-    {
-      "rule": "no-nested-ternary",
-      "mode": "changed-expression",
-      "files": ["src/**/*.{ts,tsx}"],
-      "ignores": []
-    }
-  ],
-  "parameters": {
-    "files": ["src/**/*.{ts,tsx}"],
-    "ignores": [],
-    "limit": 4
-  }
-}
-```
-
-All paths and globs must stay relative to the consumer repository root. See the [package README](../../packages/js-quality-harness/README.md) and [Phase 0A spec](../plans/js-quality-harness-phase0.md) for full details.

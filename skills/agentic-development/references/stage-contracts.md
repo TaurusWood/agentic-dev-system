@@ -2,6 +2,22 @@
 
 This file is the canonical runtime source for stage authority. Use these contracts for execution and prompt generation. Other prompts/documents may reference these rules but must not redefine them.
 
+## Shared review-finding adjudication
+
+Applies to requested Technical Design draft cross-reviews, Module CR, and Final CR. Apply the *Product-aligned proportionality* principle from `references/workflow.md`, alongside severity ordering, independent verification, and read-only authority.
+
+| Verified result | Disposition & authority |
+|---|---|
+| Violates a current commitment or required safeguard (with locatable evidence) | State the contract/basis, reachable path, actual impact, and minimum required outcome. Separate required outcomes from reviewer-preferred implementations. Fixed by the owning stage. |
+| Limitation is real, explicitly accepted by the current contract, and preconditions still hold | Note residual impact when useful; may pass. Cite the original decision; do not invent new risk waivers. |
+| Capability never promised by the current contract (without violating a safeguard), future-only scenario, faulty premise, style preference, or duplicate finding | Omit or briefly state why it is not adopted. Suggest deferral only when clearly valuable later; do not auto-write backlog. |
+| Insufficient evidence that could materially affect judgment | Name the smallest check that resolves the question. Route evidence blockers, human trade-offs, and frozen-contract conflicts through existing stop/freeze rules. |
+| Extra mechanism or complexity with no current basis | Identify the removable mechanism and the behavior still satisfied without it. Block only if it proves material harm or violates a constraint; do not turn "could be simpler" into a mandatory refactor. |
+
+- External-model suggestions are verified by the owning stage; the coordinator deduplicates and routes them. Model count, wording strength, and review rounds never substitute for evidence. For a disputed formal CR failure verdict, verify the facts first; if still unresolved, request re-review from the original reviewer, or from a fresh independent review context when the original reviewer is unavailable. The coordinator must not flip a formal CR failure verdict to passing directly. Return `BLOCKED` with the missing evidence and recovery condition when facts stay inconclusive, `HUMAN_DECISION_REQUIRED` when a material trade-off/judgment is needed, or `FREEZE_BREAK_REQUIRED` for frozen-contract conflicts.
+- Keep design suggestions, review verdicts, and orchestrator stop reasons distinct; do not invent extra machine states (e.g., `FIX_NOW`). Module CR uses `PASS / PASS_WITH_NOTES / CHANGES_REQUIRED / FREEZE_BREAK_REQUIRED`. Final CR uses `PASS / CHANGES_REQUIRED / FREEZE_BREAK_REQUIRED`, noting non-blocking residual risks under `PASS`.
+- Re-review checks previously adopted items and the regression impact of edits. Reopen a settled item only on new evidence, a contract change, invalidated preconditions, or a new related regression, stating what changed. This never skips Final CR's full end-to-end journey check or newly discovered severe risks. Stop when no unresolved blocker remains and stage done conditions are met; zero findings is valid.
+
 ## PRD / Product Discussion
 
 **Owns**
@@ -27,6 +43,7 @@ This file is the canonical runtime source for stage authority. Use these contrac
 
 **Done when**
 - intended observable behavior is explicit enough for Technical Design
+- product boundaries that affect design are traceable to approved material; when relevant, accepted limitations and their preconditions are stated without recording model suggestions or incidental current-code limits as approved trade-offs (no fixed extra section is required for routine tasks)
 - unresolved decisions are surfaced
 - a compact human approval surface is available
 - after required approval, PRODUCT FREEZE can be established at a committed revision
@@ -40,6 +57,7 @@ This file is the canonical runtime source for stage authority. Use these contrac
 - proportionate design representation: keep existing structure for simple pages or localized changes; sketch business responsibility boundaries or only contested/stateful subtrees for complex modules; reserve file/signature trees (and optional `diff-plan` checks) for cases where concrete paths, exports, or public signatures are themselves design constraints, leaving private components, hooks, helpers, and styles to Coding
 - public contracts and invariants
 - state/data flow and integration boundaries
+- checking existing paths before introducing mechanisms with material ongoing cost (e.g., new persistent state, generic extension layers, cross-module recovery protocols), keeping ungrounded mechanisms out of formal contracts, task slices, and test requirements
 - agent-sized task slicing, dependency edges, and write scopes precise enough for safe scheduling
 - creation of the initial task packet for each bounded module task
 - risk-based test-mode selection and verification/acceptance expectations for each task
@@ -62,8 +80,13 @@ This file is the canonical runtime source for stage authority. Use these contrac
 
 **Done when**
 - module/task boundaries, dependencies, write scopes, contracts, and validation expectations are explicit enough to determine READY tasks and obvious parallel conflicts
+- any retained mechanism with material ongoing cost carries a concise note or existing evidence tying it to the protected outcome and why simpler options are insufficient (no alternatives list is required for ordinary functions)
 - each implementation-bound task has an initial packet with repository identity, `base_revision`, product/design inputs, scope, dependencies, `test_mode`, validation/acceptance expectations, and stop conditions
 - after required review, DESIGN FREEZE can be established at a committed revision
+
+**Draft cross-review (when requested)**
+- Read-only check of whether the draft satisfies the product mainline, keeps necessary failure paths safe, and includes any removable mechanisms while still meeting the contract; prioritize evidence that changes design decisions.
+- Draft revisions belong to Technical Design; product trade-offs belong to PRD/user. Revising an unfrozen draft does not trigger Freeze Break (frozen upstream inputs remain protected). Do not add a mandatory design-audit stage or apply code-review verdicts.
 
 ## Test (independent mode only)
 
@@ -220,5 +243,5 @@ Only tasks with `test_mode: independent` enter this stage. Routine UI/CRUD tasks
 
 **Done when**
 - PRD coverage, end-to-end journeys, cross-module contracts, regression, freeze integrity, and residual risks are reviewed
-- final verdict and focused human acceptance scenarios are explicit
+- final verdict (`PASS / CHANGES_REQUIRED / FREEZE_BREAK_REQUIRED`) and focused human acceptance scenarios are explicit
 - any material cumulative architecture regression is supported by changed-code evidence, without a mandatory whole-repository architecture audit

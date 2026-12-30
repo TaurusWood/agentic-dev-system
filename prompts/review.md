@@ -20,7 +20,7 @@ When the runtime supports isolated execution contexts, start Module CR in a fres
 
 Review in this order: contract conformance, freeze integrity, scope/ownership, test integrity and discriminating evidence, correctness/failure semantics, module/dependency boundaries, implementation quality, regression risk, unnecessary complexity.
 
-Every finding must identify concrete evidence, reachable impact, and required fix/escalation. Do not create blockers from style preference alone.
+Classify and dispose of findings using the shared review-finding adjudication rules in `references/stage-contracts.md`. Every blocking finding must identify concrete evidence, reachable impact, and the minimum required outcome; do not force remediation actions onto non-blocking notes, accepted limitations, or unpromised capabilities, and do not create blockers from style preference alone.
 
 ## Output
 

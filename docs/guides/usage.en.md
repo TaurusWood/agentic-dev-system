@@ -17,16 +17,22 @@ Runtime semantics are defined only by:
 
 ## 2. Install and invoke
 
-For an individual Codex user working across repositories, prefer **one global copy**:
+- **Team-shared repositories (recommended)**: Use **project-level installation** and commit both `.agents/skills/` and `skills-lock.json` so every machine and teammate runs the same locked revision. Avoid keeping duplicate global symlinks pointing at a local checkout of `agentic-dev-system`, which can mask drift from the committed project version.
+
+```bash
+npx skills add TaurusWood/agentic-dev-system -s agentic-development -p --no-gitignore -y
+# Sync tracked skills before starting new work (commit separately):
+npx skills update -p -y --source TaurusWood/agentic-dev-system
+```
+
+- **Personal-only cross-repo usage**: Use `--global` only when a repository does not share Skills with a team:
 
 ```bash
 npx skills add https://github.com/TaurusWood/agentic-dev-system --skill agentic-development --global --agent codex --yes
 npx skills update agentic-development --global
 ```
 
-Add more `--agent` selectors to expose the same Skill to other supported coding agents. Project-local installation remains appropriate when a team deliberately shares or pins a version. After verifying the global installation, remove obsolete same-name project copies and their lock entries, not unrelated project-specific Skills. Global installation is **machine-local per user**; GitHub alone does not synchronize it. 
-
-Whether a human opens a fresh chat or a runtime delegates to a sub-agent, the execution unit should use `agentic-development` and read the target repository directly. When isolated sub-agents are available, prefer coordinator-driven automatic continuation; manual chat creation is the fallback.
+Global installation is **machine-local per user**; GitHub alone does not synchronize it. Whether a human opens a fresh chat or a runtime delegates to a sub-agent, the execution unit should use `agentic-development` and read the target repository directly. When isolated sub-agents are available, prefer coordinator-driven automatic continuation; manual chat creation is the fallback.
 
 ## 3. Lifecycle
 

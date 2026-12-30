@@ -1,4 +1,6 @@
-# `@tauruswood/js-quality-harness`
+# `@tauruswood/js-quality-harness` (Legacy Experimental Package)
+
+> **Status notice (2026-12-30)**: Skill distribution has moved to the lightweight, zero-dependency runner under [`skills/js-quality-harness/scripts/`](../../skills/js-quality-harness/SKILL.md), which reuses each consumer repository's own ESLint, TypeScript, and configs via Git without publishing an npm package. This directory is retained as historical/experimental reference only.
 
 Quality harness package for running deterministic, fail-closed checks and structural governance workflows over a Git repository (`worktree`, `index`, or explicit `commit` + `base`).
 

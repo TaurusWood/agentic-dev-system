@@ -137,6 +137,8 @@ next_stage: <stage>
 
 Do not copy large upstream documents into the handoff. Point to repository paths/revisions.
 
+Record durable trade-offs in their owning product or design document rather than adding a separate ledger or extra required fields. Reuse `authoritative_inputs` in handoffs (and `product_contract`, `technical_contract.section`, `read_scope`, and `notes` in Task Packets); use `approved_exceptions` only for genuinely approved exceptions. Mark unapproved or unwriteable decisions as pending instead of modifying frozen files, and do not expand Human Brief with every rejected suggestion.
+
 ## Output precedence
 
 1. explicit user/task request;

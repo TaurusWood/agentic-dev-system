@@ -1,13 +1,15 @@
 ---
 name: js-chain-review
-description: Narrow L2 upstream-responsibility and Tier B escape-hatch review driven strictly by @tauruswood/js-quality-harness probe suspects and diff-plan deviations. Use when reviewing unapproved useEffect, useRef, timer, try/catch, type-escape, or scale signals before ledger approval.
+description: Legacy narrow L2 upstream-responsibility and Tier B escape-hatch review driven strictly by experimental probe suspects and diff-plan deviations from packages/js-quality-harness (not produced by the lightweight js-quality-harness 0.4.0 runner).
 license: MIT
 metadata:
-  version: "0.1.0"
+  version: "0.1.1"
   source: "TaurusWood/agentic-dev-system"
 ---
 
-# JS/TS L2 Chain Review (`js-chain-review`)
+# JS/TS L2 Chain Review (`js-chain-review`) · Legacy Experimental Capability
+
+> **Status notice**: This Skill consumes `probe` / `.harness/suspects.json` and `diff-plan` outputs produced by the **legacy experimental package (`packages/js-quality-harness`)**. The lightweight `js-quality-harness` (`0.4.0`) runner does **not** emit these artifacts. Use this Skill only when explicitly running that legacy package.
 
 Run a narrow, signal-driven L2 review over Tier B suspects and structural deviations. Do **not** blindly scan the entire repository.
 
