@@ -11,9 +11,9 @@ A small set of **independent capabilities** for working with AI on software proj
 | Build a feature, fix a bug, refactor safely, or continue work across agents | [`agentic-development`](skills/agentic-development/SKILL.md) · Agent Skill | Repository-grounded task routing, scoped contracts, risk-based verification, independent review, and handoffs |
 | Design or improve an **admin/back-office** workflow before coding | [`admin-ux-design`](skills/admin-ux-design/SKILL.md) · Agent Skill | Reusable interaction patterns, an isolated interactive prototype, and a concise approved interaction contract |
 | Explore product/technical decisions in ChatGPT and decide when to hand off | [Discussion](plugins/discussion/plugin.json) · **ChatGPT plugin** | Discussion continuity, route judgment, new-chat context, and local-agent handoff |
-| Run fail-closed TS, expression, and `max-params` checks on a Git snapshot | [`js-quality-harness`](skills/js-quality-harness/SKILL.md) · Agent Skill + [Package](packages/js-quality-harness/README.md) | Immutable `worktree`/`index`/`commit` capture, isolated offline pnpm install, JSON v1 reporting |
+| Run lightweight ESLint + TypeScript checks using the consumer repo's own tools and configs | [`js-quality-harness`](skills/js-quality-harness/SKILL.md) · Agent Skill | Zero-dependency scripts shipped via Git, fail-closed missing-dependency hints, JSON/text summary |
 
-The **Agent Skills are independently installable** (`js-quality-harness` also requires a local checkout of [`packages/js-quality-harness`](packages/js-quality-harness/README.md)). Discussion is a separate ChatGPT plugin package, **not** a Skill installed with `npx skills add`; see its [protocol](docs/web-chat/discussion-protocol.md).
+The **Agent Skills are independently installable** via Git (`js-quality-harness` ships its scripts inside the Skill directory and does not publish a separate npm package). Discussion is a separate ChatGPT plugin package, **not** a Skill installed with `npx skills add`; see its [protocol](docs/web-chat/discussion-protocol.md).
 
 ## Install
 
@@ -23,15 +23,20 @@ Choose interactively:
 npx skills add TaurusWood/agentic-dev-system
 ```
 
-Or install any Skill globally for Codex (run the commands you need):
+For **team-shared projects**, install project-level (commit `.agents/skills/` and `skills-lock.json`; do not use `-g`):
 
 ```bash
-npx skills add TaurusWood/agentic-dev-system -s agentic-development -g -a codex -y
-npx skills add TaurusWood/agentic-dev-system -s admin-ux-design -g -a codex -y
-npx skills add TaurusWood/agentic-dev-system -s js-quality-harness -g -a codex -y
+npx skills add TaurusWood/agentic-dev-system -s agentic-development -p --no-gitignore -y
+npx skills add TaurusWood/agentic-dev-system -s js-quality-harness -p --no-gitignore -y
 ```
 
-`-g` installs for your user across projects; omit it for a project-local installation. `-a codex` targets Codex; `-y` skips confirmation prompts. Other supported agents can be selected using the Skills CLI.
+Keep project-shared Skills synced before starting new work:
+
+```bash
+npx skills update -p -y --source TaurusWood/agentic-dev-system
+```
+
+For personal-only cross-project usage, you may still add `-g` (for example `-g -a codex -y`), avoiding duplicate global symlinks for Skills managed inside a project repository.
 
 ## Start using it
 

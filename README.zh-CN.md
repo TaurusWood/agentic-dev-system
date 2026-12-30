@@ -11,9 +11,9 @@
 | 新功能、Bug 修复、保持行为不变的重构，以及跨 Agent / 会话继续开发 | [`agentic-development`](skills/agentic-development/SKILL.md) · Agent Skill | 基于项目事实分流任务、约束职责和改动范围、按风险验证、独立 CR、冻结与交接 |
 | 开发前设计或改进**后台管理系统**的交互 | [`admin-ux-design`](skills/admin-ux-design/SKILL.md) · Agent Skill | 复用成熟交互模式，制作隔离的可操作原型，沉淀简短且经过确认的交互合同 |
 | 在 ChatGPT 中讨论产品或技术决策，判断是否继续讨论、切换对话或交给本地 Agent | [Discussion](plugins/discussion/plugin.json) · **ChatGPT 插件** | 讨论连续性、路径判断、新对话上下文与本地任务交接 |
-| 在单次不可变 Git 快照上执行 fail-closed 的 TS、表达式与 `max-params` 检查 | [`js-quality-harness`](skills/js-quality-harness/SKILL.md) · Agent Skill + [仓内包](packages/js-quality-harness/README.md) | `worktree`/`index`/`commit` 单次捕获、隔离离线安装与 JSON v1 报告 |
+| 复用消费仓自己的 ESLint、TypeScript 与现有规则配置运行轻量质量门禁 | [`js-quality-harness`](skills/js-quality-harness/SKILL.md) · Agent Skill | 零依赖脚本随 Skill 通过 Git 分发，缺依赖明确提示不自动安装，支持 JSON/文本汇总反馈 |
 
-各 **Agent Skill 可独立安装**，无需同时使用（`js-quality-harness` 运行时还需指向本地 [`packages/js-quality-harness`](packages/js-quality-harness/README.md) 检出路径）。Discussion 是单独的 ChatGPT 插件包，**不能通过 `npx skills add` 安装**；具体行为参见[讨论协议](docs/web-chat/discussion-protocol.md)。
+各 **Agent Skill 可独立安装**（`js-quality-harness` 脚本已内嵌在 Skill 目录中随 Git 分发，不发布独立 npm 包）。Discussion 是单独的 ChatGPT 插件包，**不能通过 `npx skills add` 安装**；具体行为参见[讨论协议](docs/web-chat/discussion-protocol.md)。
 
 ## 安装
 
@@ -23,15 +23,20 @@
 npx skills add TaurusWood/agentic-dev-system
 ```
 
-或直接为 Codex 全局安装指定 Skill（按需执行对应命令）：
+**团队协作项目**推荐项目级安装（去掉 `-g`，提交 `.agents/skills/` 和 `skills-lock.json`，避免本机全局软链与项目版本分裂）：
 
 ```bash
-npx skills add TaurusWood/agentic-dev-system -s agentic-development -g -a codex -y
-npx skills add TaurusWood/agentic-dev-system -s admin-ux-design -g -a codex -y
-npx skills add TaurusWood/agentic-dev-system -s js-quality-harness -g -a codex -y
+npx skills add TaurusWood/agentic-dev-system -s agentic-development -p --no-gitignore -y
+npx skills add TaurusWood/agentic-dev-system -s js-quality-harness -p --no-gitignore -y
 ```
 
-`-g` 表示当前用户跨项目全局安装；省略则为项目级安装。`-a codex` 指定 Codex，`-y` 跳过确认；其他受支持的 Agent 可通过 CLI 选择。
+更新项目内已登记的本仓 Skill（不影响其他来源或项目自有 Skill）：
+
+```bash
+npx skills update -p -y --source TaurusWood/agentic-dev-system
+```
+
+个人跨仓库独享使用时，仍可加 `-g`（如 `-g -a codex -y`）。
 
 ## 如何开始
 
